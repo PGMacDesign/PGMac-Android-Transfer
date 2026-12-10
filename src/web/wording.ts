@@ -32,6 +32,10 @@ export const trashRestoreHint = (platform: Platform): string =>
     ? 'You can restore them from the Trash in Finder.'
     : 'You can restore them from the Trash.';
 
+/** The local disk's root in breadcrumbs: "Macintosh HD", or "/". */
+export const diskRootName = (platform: Platform): string =>
+  isMac(platform) ? 'Macintosh HD' : '/';
+
 /** The local pane's icon: a MacBook only on macOS. */
 export const computerIcon = (platform: Platform): string =>
   isMac(platform) ? 'laptop_mac' : 'computer';

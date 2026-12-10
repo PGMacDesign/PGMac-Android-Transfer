@@ -19,7 +19,7 @@ import {
 } from '../../shared/protocol.ts';
 import { keepBothName, nameKey } from './naming.ts';
 import { isOfflineError, type Mount, type VolumeEvent } from '../fs/volumes.ts';
-import type { OfflineVolume } from '../../shared/protocol.ts';
+import type { OfflineVolume, Platform } from '../../shared/protocol.ts';
 import { currentPlatform } from '../platform.ts';
 
 export interface TransferSpec {
@@ -131,10 +131,11 @@ const noop = () => undefined;
 const PLAN_TTL_MS = 30 * 60_000;
 export const DEVICE_LOST = 'Device disconnected';
 export const UPLOAD_INTERRUPTED = 'Upload interrupted (the page was closed or reloaded)';
-// The server's own platform, since the message reaches the page as text.
-export const NO_STAGING_SPACE = `Not enough space on ${
-  currentPlatform() === 'darwin' ? 'this Mac' : 'this computer'
-} to stage these files.`;
+/** The out-of-space message for `platform`. It reaches the page as text, so the server words it. */
+export const noStagingSpace = (platform: Platform): string =>
+  `Not enough space on ${platform === 'darwin' ? 'this Mac' : 'this computer'} to stage these files.`;
+
+export const NO_STAGING_SPACE = noStagingSpace(currentPlatform());
 const STAGING_MARGIN = 64 * 1024 * 1024;
 
 const destSideOf = (d: Direction): Side => (d === 'push' ? 'android' : 'mac');

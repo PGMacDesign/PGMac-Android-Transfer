@@ -618,7 +618,7 @@ export function Pane(props: PaneProps) {
     shortcuts.map((s) => s.path),
     path,
   );
-  const crumbs = crumbsFor(side, path, home);
+  const crumbs = crumbsFor(side, path, home, platform);
 
   const newFolderName = isA ? 'New folder' : 'untitled folder';
 
