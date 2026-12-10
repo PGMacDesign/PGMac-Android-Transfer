@@ -36,6 +36,7 @@ import { Icon, MenuList, Spinner, useNow, type MenuEntry } from './ui.tsx';
 import { useNarrow } from '../layout.ts';
 import { offlineBannerText, offlineVolumeFor, remapPath, volumeNameFromPath } from '../volumes.ts';
 import {
+  computerIcon,
   computerName,
   computerSubtitle,
   fileManagerName,
@@ -668,7 +669,7 @@ export function Pane(props: PaneProps) {
                   ? device?.transport === 'emulator'
                     ? 'developer_board'
                     : 'smartphone'
-                  : 'laptop_mac'
+                  : computerIcon(platform)
               }
             />
           </div>

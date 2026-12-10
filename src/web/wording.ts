@@ -32,6 +32,20 @@ export const trashRestoreHint = (platform: Platform): string =>
     ? 'You can restore them from the Trash in Finder.'
     : 'You can restore them from the Trash.';
 
+/** The local pane's icon: a MacBook only on macOS. */
+export const computerIcon = (platform: Platform): string =>
+  isMac(platform) ? 'laptop_mac' : 'computer';
+
+/** How the adb missing screen suggests installing adb: Homebrew on macOS, apt elsewhere. */
+export function adbInstall(platform: Platform): { how: string; cmd: string } {
+  return isMac(platform)
+    ? { how: 'Install it with Homebrew:', cmd: 'brew install android-platform-tools' }
+    : {
+        how: 'Install it with your package manager, or download Google’s platform tools and add them to your PATH:',
+        cmd: 'sudo apt install adb',
+      };
+}
+
 /** The local pane's subtitle: the OS name where it's known, then the home folder. */
 export function computerSubtitle(platform: Platform, home: string): string {
   if (platform === 'darwin') return `macOS · ${home}`;

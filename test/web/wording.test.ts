@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  adbInstall,
+  computerIcon,
   computerName,
   computerSubtitle,
   fileManagerName,
@@ -38,5 +40,15 @@ describe('platform wording', () => {
     expect(shortcutHint('other', '←')).toBe('Ctrl+←');
     expect(trashRestoreHint('other')).toBe('You can restore them from the Trash.');
     expect(computerSubtitle('other', 'C:\\Users\\x')).toBe('C:\\Users\\x');
+  });
+});
+
+describe('computerIcon and adbInstall', () => {
+  it('shows a MacBook and Homebrew only on macOS', () => {
+    expect(computerIcon('darwin')).toBe('laptop_mac');
+    expect(computerIcon('linux')).toBe('computer');
+    expect(adbInstall('darwin').cmd).toBe('brew install android-platform-tools');
+    expect(adbInstall('linux').cmd).toBe('sudo apt install adb');
+    expect(adbInstall('linux').how).not.toContain('Homebrew');
   });
 });
