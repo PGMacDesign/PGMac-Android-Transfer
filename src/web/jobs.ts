@@ -18,7 +18,7 @@ export function routeLabel(job: Pick<Job, 'direction' | 'origin'>, platform: Pla
 }
 
 /**
- * Second line of a job row. A Finder job first reads the dropped files onto this Mac, which
+ * Second line of a job row. A Finder job first reads the dropped files onto this computer, which
  * needs no device, so that phase says so instead of looking like bytes reaching the phone.
  */
 export function jobDetail(

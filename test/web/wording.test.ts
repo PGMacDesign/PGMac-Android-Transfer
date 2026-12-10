@@ -20,6 +20,7 @@ describe('platform wording', () => {
     expect(fileManagerName('darwin')).toBe('Finder');
     expect(shortcutHint('darwin', '→')).toBe('⌘→');
     expect(shortcutHint('darwin', '⌫')).toBe('⌘⌫');
+    expect(shortcutHint('linux', '⌫')).toBe('Ctrl+Backspace');
     expect(trashRestoreHint('darwin')).toBe('You can restore them from the Trash in Finder.');
     expect(computerSubtitle('darwin', '/Users/x')).toBe('macOS · /Users/x');
   });

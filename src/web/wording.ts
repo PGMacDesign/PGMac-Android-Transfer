@@ -24,7 +24,8 @@ export const fileManagerName = (platform: Platform): string =>
  * handlers accept either modifier on every platform, so only the hint differs.
  */
 export const shortcutHint = (platform: Platform, key: string): string =>
-  isMac(platform) ? `⌘${key}` : `Ctrl+${key}`;
+  // ⌫ is the Mac delete key's glyph; other keyboards label that key Backspace.
+  isMac(platform) ? `⌘${key}` : `Ctrl+${key === '⌫' ? 'Backspace' : key}`;
 
 /** Body of the Move to Trash confirmation. Only macOS restores from the Trash in Finder. */
 export const trashRestoreHint = (platform: Platform): string =>
