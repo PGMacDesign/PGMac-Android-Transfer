@@ -53,7 +53,7 @@ The app logs to `~/Library/Logs/PGMac Android Transfer/main.log` (the previous 5
 npm run make
 ```
 
-This builds the UI and packages it, with the server and its production dependencies, into a universal (Apple silicon and Intel) app. The DMG lands in `release/`, named `PGMac Android Transfer-<version>-universal.dmg`. Open it and drag the app to Applications. It needs macOS to build.
+This builds the UI and packages it, with the server and its production dependencies, into a universal (Apple silicon and Intel) app. The DMG lands in `release/`, named `pgmac-android-transfer-<version>-universal.dmg`. Open it and drag the app to Applications. It needs macOS to build.
 
 `npm run make` builds an unsigned app, so macOS won't open it with a double-click the first time. Right-click it in Applications and choose **Open**, then **Open** again in the dialog (on recent macOS versions you may instead need **Open Anyway** under **System Settings > Privacy & Security**). Later launches open normally.
 

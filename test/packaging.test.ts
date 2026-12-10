@@ -279,6 +279,23 @@ describe('packaging config', () => {
     expect(config.linux?.extraFiles).toBeUndefined();
   });
 
+  it('names every package without spaces, so release asset names match their checksum lines', () => {
+    // GitHub turns a space in an asset's name into a dot. The deb's default name is
+    // ${name}_${version}_${arch}.${ext}, built from the package name, which has no spaces.
+    expect(config.dmg?.artifactName).toBe('${name}-${version}-${arch}.${ext}');
+    expect(config.appImage?.artifactName).toBe('${name}-${version}-${arch}.${ext}');
+    expect(config.deb?.artifactName).toBeUndefined();
+    expect(config.artifactName).toBeUndefined();
+    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+      name: string;
+      homepage?: string;
+    };
+    expect(pkg.name).not.toMatch(/\s/);
+    // The deb needs a homepage; without one electron-builder parses the git remote, which an
+    // SSH host alias or a worktree checkout breaks.
+    expect(pkg.homepage).toBe('https://github.com/PGMacDesign/PGMac-Android-Transfer');
+  });
+
   it('has a make:linux script that builds the UI first and packages only for Linux', () => {
     const scripts = (
       JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {

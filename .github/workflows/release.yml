@@ -184,6 +184,12 @@ jobs:
             echo "::error::Expected two .deb and two .AppImage files in release/, found ${#debs[@]} and ${#appimages[@]}"
             exit 1
           fi
+          # GitHub renames assets with spaces, which would no longer match their checksum lines.
+          for f in "${debs[@]}" "${appimages[@]}"; do
+            case "$(basename "$f")" in
+              *' '*) echo "::error::Package name has a space: $f"; exit 1 ;;
+            esac
+          done
           printf '%s\n' "${debs[@]}" "${appimages[@]}"
 
       - name: Upload the packages as an artifact
@@ -261,6 +267,12 @@ jobs:
             ls -la assets
             exit 1
           fi
+          # GitHub renames assets with spaces, which would no longer match their checksum lines.
+          for f in "${all[@]}"; do
+            case "$(basename "$f")" in
+              *' '*) echo "::error::Asset name has a space: $f"; exit 1 ;;
+            esac
+          done
 
       - name: Publish to the GitHub Release
         env:

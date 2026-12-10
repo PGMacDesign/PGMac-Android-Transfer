@@ -194,6 +194,8 @@ function versionGateFirst(wf: Workflow): string[] {
     'two .deb': (l) => l.includes('"${#debs[@]}" -ne 2'),
     'two .AppImage': (l) => l.includes('"${#appimages[@]}" -ne 2'),
     'nothing else': (l) => l.includes('"${#all[@]}" -ne 5'),
+    // GitHub renames an asset with a space, so its checksum line would name a missing file.
+    'names without spaces': (l) => l.includes("*' '*) echo \"::error::Asset name has a space"),
   };
   const problems: string[] = [];
   if (firstWrite < 0) problems.push('publish never runs gh release');
@@ -418,6 +420,7 @@ describe('linux job', () => {
     expect(check.run).toContain('debs=(release/*.deb)');
     expect(check.run).toContain('appimages=(release/*.AppImage)');
     expect(check.run).toContain('"${#appimages[@]}" -ne 2');
+    expect(check.run).toContain("*' '*) echo \"::error::Package name has a space");
     expect(check.run).toContain('exit 1');
   });
 

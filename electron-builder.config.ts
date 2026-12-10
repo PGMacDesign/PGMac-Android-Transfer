@@ -120,6 +120,9 @@ const config: Configuration = {
     },
   },
   dmg: {
+    // GitHub turns spaces in a release asset's name into dots, so a name built from the product
+    // name wouldn't match the name in its checksum line. Every package is named without spaces.
+    artifactName: '${name}-${version}-${arch}.${ext}',
     // The usual drag-to-Applications layout: the app on the left, the link on the right.
     contents: [
       { x: 130, y: 220 },
@@ -141,6 +144,11 @@ const config: Configuration = {
     executableName: 'pgmac-android-transfer',
     // Debian packages require a maintainer, and package.json has no author to take one from.
     maintainer: 'PGMacDesign <pgmacdesign@gmail.com>',
+  },
+  // The deb's default name already uses the package name, without spaces; the AppImage's
+  // default uses the product name. See the note on dmg.artifactName.
+  appImage: {
+    artifactName: '${name}-${version}-${arch}.${ext}',
   },
 };
 
