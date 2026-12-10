@@ -262,11 +262,13 @@ jobs:
             echo "::error::Tag $tag doesn't match package.json version $version"
             exit 1
           fi
-          # dotglob, so a hidden file counts towards "nothing else" too.
-          shopt -s nullglob dotglob
+          shopt -s nullglob
           dmgs=(assets/*.dmg)
           debs=(assets/*.deb)
           appimages=(assets/*.AppImage)
+          # The publish step's assets/* skips hidden files, so they mustn't count as packages
+          # above, and any hidden file at all makes the total wrong here.
+          shopt -s dotglob
           all=(assets/*)
           if [ "${#dmgs[@]}" -ne 1 ] || [ "${#debs[@]}" -ne 2 ] || [ "${#appimages[@]}" -ne 2 ] || [ "${#all[@]}" -ne 5 ]; then
             echo "::error::Expected exactly one .dmg, two .deb and two .AppImage files, found:"
@@ -294,8 +296,13 @@ jobs:
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release view "$tag" --json body -q .body > "$RUNNER_TEMP/old-notes.md"
             node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"
+            # --clobber deletes each old file before uploading its replacement, so the release
+            # is hidden as a draft while that happens: a failed upload leaves a draft, not a
+            # public release missing a file. The last edit publishes it, which also publishes a
+            # draft someone prepared for this tag.
+            gh release edit "$tag" --draft=true
             gh release upload "$tag" assets/* --clobber
-            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
           else
             : > "$RUNNER_TEMP/old-notes.md"
             node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"

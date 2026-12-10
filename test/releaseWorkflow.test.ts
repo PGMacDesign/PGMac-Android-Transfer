@@ -450,7 +450,14 @@ describe('publish job', () => {
 
   it('counts hidden files towards "nothing else"', () => {
     const gate = steps.find((step) => step.run?.includes('"${#all[@]}" -ne 5'));
-    expect(gate?.run).toContain('shopt -s nullglob dotglob');
+    const run = gate!.run!;
+    // Package globs run without dotglob, so a hidden ".x.deb" is never counted as a package
+    // (the publish step's assets/* would skip it); the total runs with it, so it fails there.
+    const on = run.indexOf('shopt -s dotglob');
+    expect(run.indexOf('shopt -s nullglob\n')).toBeGreaterThan(-1);
+    expect(run.indexOf('debs=(assets/*.deb)')).toBeLessThan(on);
+    expect(run.indexOf('appimages=(assets/*.AppImage)')).toBeLessThan(on);
+    expect(run.indexOf('all=(assets/*)')).toBeGreaterThan(on);
   });
 
   it('downloads both artifacts into one folder before the checks', () => {
@@ -473,7 +480,17 @@ describe('publish job', () => {
     expect(run).toContain(
       'gh release view "$tag" --json body -q .body > "$RUNNER_TEMP/old-notes.md"',
     );
-    expect(run).toContain('gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"');
+    expect(run).toContain(
+      'gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false',
+    );
+    // An existing release is hidden while its files are replaced and published at the end.
+    const existing = run.split('\n').map((line) => line.trim());
+    const hide = existing.indexOf('gh release edit "$tag" --draft=true');
+    const upload = existing.indexOf('gh release upload "$tag" assets/* --clobber');
+    const show = existing.findIndex((line) => line.endsWith('--draft=false'));
+    expect(hide).toBeGreaterThan(-1);
+    expect(hide).toBeLessThan(upload);
+    expect(upload).toBeLessThan(show);
     expect(run).toContain(
       'gh release create "$tag" assets/* --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"',
     );
