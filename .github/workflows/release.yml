@@ -1,8 +1,16 @@
-# Builds the signed, notarized DMG and attaches it to the tag's GitHub Release.
+# Builds the signed, notarized DMG and the Linux packages, then attaches them all to the tag's
+# GitHub Release in one step.
+#
+# Three jobs. `mac` builds, signs, notarizes and verifies the DMG behind the `release`
+# environment, the only job that can read a secret. `linux` builds the .deb and AppImage files
+# for x64 and arm64, which need no credentials. Both keep their files as workflow artifacts and
+# can't write to the repository. `publish` runs only after both succeed, so a release never
+# carries one platform without the other; it holds the only write token and is the only job that
+# runs `gh release`.
 #
 # Only two things start it: pushing a v* tag, or a manual dispatch by someone with write access.
-# Merging this file or any pull request starts nothing. The job also waits for approval of the
-# `release` environment before it can read a signing secret.
+# Merging this file or any pull request starts nothing. The `mac` job also waits for approval of
+# the `release` environment before it can read a signing secret.
 #
 # Never add `pull_request_target` or `workflow_run`. Both run in the base repository's context
 # with its secrets and a write token, but can be set off by a fork's pull request, and a job that
@@ -18,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Attach the DMG to the GitHub Release for the selected tag
+        description: Attach the DMG and Linux packages to the GitHub Release for the selected tag
         type: boolean
         default: false
 
@@ -26,13 +34,14 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  mac:
     runs-on: macos-latest
     environment: release
     timeout-minutes: 60
-    # Write access is for `gh release`; nothing else in the job pushes.
+    # This job holds the signing secrets, so it gets no write token: publishing happens in
+    # `publish`, which holds the token and no secrets.
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         shell: bash
@@ -40,7 +49,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The npm toolchain runs in this job, so the write token stays out of .git/config.
+          # The npm toolchain runs in this job, so the token stays out of .git/config.
           persist-credentials: false
 
       - name: Set up Node
@@ -80,7 +89,7 @@ jobs:
           # directory, so the cleanup step knows where to find them.
           APP_BUILDER_TMP_DIR: ${{ runner.temp }}
         # make:signed runs `npm run make`, so each npm level needs its own `--` to pass the flag
-        # on. Publishing is left to the gh step below, which holds the only token.
+        # on. Publishing is left to the `publish` job, which holds the only write token.
         run: npm run make:signed -- -- --publish never
 
       - name: Verify the signature, Gatekeeper and the stapled ticket
@@ -100,57 +109,19 @@ jobs:
             exit 1
           fi
           dmg="${dmgs[0]}"
+          # Logged so the run shows the hash of the notarized build; `publish` hashes the file it
+          # downloads for the release notes.
           sha256="$(shasum -a 256 "$dmg" | cut -d ' ' -f 1)"
           echo "SHA-256 ($(basename "$dmg")): $sha256"
-          {
-            echo "path=$dmg"
-            echo "name=$(basename "$dmg")"
-            echo "sha256=$sha256"
-          } >> "$GITHUB_OUTPUT"
+          echo "path=$dmg" >> "$GITHUB_OUTPUT"
 
+      # A fixed name, so `publish` can download it without knowing the version.
       - name: Upload the DMG as an artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.dmg.outputs.name }}
+          name: mac-dmg
           path: ${{ steps.dmg.outputs.path }}
           if-no-files-found: error
-
-      - name: Publish to the GitHub Release
-        if: github.event_name == 'push' || inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          DMG: ${{ steps.dmg.outputs.path }}
-          SHA256: ${{ steps.dmg.outputs.sha256 }}
-        run: |
-          if [ "$GITHUB_REF_TYPE" != tag ]; then
-            echo "::error::Publishing needs a tag. Run the workflow from a v* tag, not a branch."
-            exit 1
-          fi
-          tag="$GITHUB_REF_NAME"
-          # The DMG's name carries package.json's version, so a tag that disagrees would publish
-          # a build labelled as some other release.
-          version="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "v$version" ]; then
-            echo "::error::Tag $tag doesn't match package.json version $version"
-            exit 1
-          fi
-          line="SHA-256 ($(basename "$DMG")): $SHA256"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "$DMG" --clobber
-            # Keep the owner's notes and replace only the checksum line from an earlier upload.
-            body="$(gh release view "$tag" --json body -q .body)"
-            kept="$(printf '%s\n' "$body" | grep -v '^SHA-256 (' || true)"
-            if [ -n "$kept" ]; then
-              printf '%s\n\n%s\n' "$kept" "$line" > "$RUNNER_TEMP/notes.md"
-            else
-              printf '%s\n' "$line" > "$RUNNER_TEMP/notes.md"
-            fi
-            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
-          else
-            gh release create "$tag" --verify-tag --title "$tag" --notes "$line"
-            gh release upload "$tag" "$DMG" --clobber
-          fi
 
       # Hosted runners are discarded after the job, but the key, the decoded certificate and the
       # keychain holding it shouldn't outlive the job on any runner, failed or cancelled runs
@@ -164,3 +135,178 @@ jobs:
             security delete-keychain "$keychain" || rm -f "$keychain"
           done
           rm -rf "$RUNNER_TEMP"/t-*
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # No environment and no secrets: the packages are unsigned, so this job never waits for
+    # approval and never has anything to leak.
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The npm toolchain runs in this job, so the token stays out of .git/config.
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      # Publishing is left to the `publish` job, which holds the only write token.
+      - name: Build the .deb and AppImage packages
+        run: npm run make:linux -- --publish never
+
+      - name: Check the packages
+        run: |
+          shopt -s nullglob
+          debs=(release/*.deb)
+          appimages=(release/*.AppImage)
+          if [ "${#debs[@]}" -ne 2 ] || [ "${#appimages[@]}" -ne 2 ]; then
+            echo "::error::Expected two .deb and two .AppImage files in release/, found ${#debs[@]} and ${#appimages[@]}"
+            exit 1
+          fi
+          # GitHub renames assets with spaces, which would no longer match their checksum lines.
+          for f in "${debs[@]}" "${appimages[@]}"; do
+            case "$(basename "$f")" in
+              *' '*) echo "::error::Package name has a space: $f"; exit 1 ;;
+            esac
+          done
+          printf '%s\n' "${debs[@]}" "${appimages[@]}"
+
+      - name: Upload the packages as an artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages
+          path: |
+            release/*.deb
+            release/*.AppImage
+          if-no-files-found: error
+
+  publish:
+    needs: [mac, linux]
+    # A tag push and a dispatch for the same tag would otherwise interleave their uploads and
+    # notes edits, leaving one run's files next to the other's checksums.
+    concurrency:
+      group: release-publish-${{ github.ref }}
+      cancel-in-progress: false
+    # No status function here: the implicit success() keeps a release from going out with only
+    # one platform's files. A dispatch publishes only when asked, so a dry run builds both
+    # platforms and stops at the artifacts.
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only write token in the workflow. No environment and no secrets: the files were built
+    # and checked by the jobs above, and this job runs no npm install, only Node built-ins.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The write token stays out of .git/config; gh gets it from GH_TOKEN instead.
+          persist-credentials: false
+
+      # The notes helper is TypeScript run by Node's type stripping, which needs Node 22.18 or
+      # later, more than the runner's own Node is guaranteed to be.
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Download the DMG
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-dmg
+          path: assets
+
+      - name: Download the Linux packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: assets
+
+      # Every check that can stop a release runs here, before the step that writes to it.
+      - name: Check the tag, the version and the files
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Publishing needs a tag. Run the workflow from a v* tag, not a branch."
+            exit 1
+          fi
+          tag="$GITHUB_REF_NAME"
+          # Every file's name carries package.json's version, so a tag that disagrees would
+          # publish builds labelled as some other release.
+          version="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $tag doesn't match package.json version $version"
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=(assets/*.dmg)
+          debs=(assets/*.deb)
+          appimages=(assets/*.AppImage)
+          # The publish step's assets/* skips hidden files, so they mustn't count as packages
+          # above, and any hidden file at all makes the total wrong here.
+          shopt -s dotglob
+          all=(assets/*)
+          if [ "${#dmgs[@]}" -ne 1 ] || [ "${#debs[@]}" -ne 2 ] || [ "${#appimages[@]}" -ne 2 ] || [ "${#all[@]}" -ne 5 ]; then
+            echo "::error::Expected exactly one .dmg, two .deb and two .AppImage files, found:"
+            ls -la assets
+            exit 1
+          fi
+          # GitHub renames assets with spaces, which would no longer match their checksum lines.
+          for f in "${all[@]}"; do
+            case "$(basename "$f")" in
+              *' '*) echo "::error::Asset name has a space: $f"; exit 1 ;;
+            esac
+          done
+
+      - name: Publish to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          (cd assets && sha256sum -- *) > "$RUNNER_TEMP/checksums.txt"
+          cat "$RUNNER_TEMP/checksums.txt"
+          # The notes go through files, not $(...), which would strip the owner's trailing
+          # newlines. The helper keeps the owner's text and replaces earlier checksum lines, so a
+          # re-run doesn't add a second set.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release view "$tag" --json body -q .body > "$RUNNER_TEMP/old-notes.md"
+            node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"
+            # Re-publishing is a recovery path: --clobber replaces files in place, and if an
+            # upload fails the run goes red and running it again repairs the release.
+            # --draft=false publishes a draft someone prepared for this tag; on a published
+            # release it changes nothing.
+            gh release upload "$tag" assets/* --clobber
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
+          else
+            : > "$RUNNER_TEMP/old-notes.md"
+            node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"
+            # Files on the create command make gh upload them to a draft and publish it only
+            # once they're all attached, so a failed upload never leaves a public release
+            # listing checksums for files it doesn't have.
+            gh release create "$tag" assets/* --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

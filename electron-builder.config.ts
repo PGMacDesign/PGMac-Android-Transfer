@@ -120,11 +120,35 @@ const config: Configuration = {
     },
   },
   dmg: {
+    // GitHub turns spaces in a release asset's name into dots, so a name built from the product
+    // name wouldn't match the name in its checksum line. Every package is named without spaces.
+    artifactName: '${name}-${version}-${arch}.${ext}',
     // The usual drag-to-Applications layout: the app on the left, the link on the right.
     contents: [
       { x: 130, y: 220 },
       { x: 410, y: 220, type: 'link', path: '/Applications' },
     ],
+  },
+  // Both architectures build on one x64 runner: every production dependency is plain
+  // JavaScript, so there is nothing native to compile per architecture. The deb also installs
+  // electron-builder's AppArmor profile, without which Ubuntu 24.04 stops Electron's sandbox
+  // from starting.
+  linux: {
+    target: [
+      { target: 'deb', arch: ['x64', 'arm64'] },
+      { target: 'AppImage', arch: ['x64', 'arm64'] },
+    ],
+    category: 'Utility',
+    icon: 'build/icon.png',
+    // The product name has spaces, which make an awkward command and binary name.
+    executableName: 'pgmac-android-transfer',
+    // Debian packages require a maintainer, and package.json has no author to take one from.
+    maintainer: 'PGMacDesign <pgmacdesign@gmail.com>',
+  },
+  // The deb's default name already uses the package name, without spaces; the AppImage's
+  // default uses the product name. See the note on dmg.artifactName.
+  appImage: {
+    artifactName: '${name}-${version}-${arch}.${ext}',
   },
 };
 

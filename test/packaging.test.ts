@@ -262,6 +262,59 @@ describe('packaging config', () => {
     expect(config.mac?.icon).toBe('build/icon.png');
   });
 
+  it('builds a .deb and an AppImage for x64 and arm64', () => {
+    expect(config.linux?.target).toEqual([
+      { target: 'deb', arch: ['x64', 'arm64'] },
+      { target: 'AppImage', arch: ['x64', 'arm64'] },
+    ]);
+    expect(config.linux).toMatchObject({
+      category: 'Utility',
+      icon: 'build/icon.png',
+      executableName: 'pgmac-android-transfer',
+      // fpm refuses to build a deb without a maintainer, and package.json has no author.
+      maintainer: 'PGMacDesign <pgmacdesign@gmail.com>',
+    });
+    // Nothing beyond the packages themselves goes into them.
+    expect(config.linux?.extraResources).toBeUndefined();
+    expect(config.linux?.extraFiles).toBeUndefined();
+  });
+
+  it('names every package without spaces, so release asset names match their checksum lines', () => {
+    // GitHub turns a space in an asset's name into a dot. The deb's default name is
+    // ${name}_${version}_${arch}.${ext}, built from the package name, which has no spaces.
+    expect(config.dmg?.artifactName).toBe('${name}-${version}-${arch}.${ext}');
+    expect(config.appImage?.artifactName).toBe('${name}-${version}-${arch}.${ext}');
+    expect(config.deb?.artifactName).toBeUndefined();
+    expect(config.artifactName).toBeUndefined();
+    // Platform-level names would override the target names above.
+    expect(config.mac?.artifactName).toBeUndefined();
+    expect(config.linux?.artifactName).toBeUndefined();
+    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+      name: string;
+      homepage?: string;
+    };
+    expect(pkg.name).not.toMatch(/\s/);
+    // The deb needs a homepage; without one electron-builder parses the git remote, which an
+    // SSH host alias or a worktree checkout breaks.
+    expect(pkg.homepage).toBe('https://github.com/PGMacDesign/PGMac-Android-Transfer');
+  });
+
+  it('has a make:linux script that builds the UI first and packages only for Linux', () => {
+    const scripts = (
+      JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+        scripts: Record<string, string>;
+      }
+    ).scripts;
+    expect(scripts['make:linux']).toBe(
+      'vite build && electron-builder --linux --config electron-builder.config.ts',
+    );
+    // The mac scripts are unchanged by the Linux build.
+    expect(scripts.make).toBe(
+      'vite build && electron-builder --mac --config electron-builder.config.ts',
+    );
+    expect(scripts['make:signed']).toBe('PGMAC_SIGN=1 npm run make');
+  });
+
   it('flips the fuses that stop other programs running code as the app', () => {
     // Exactly these: every fuse not listed, cookie encryption included, keeps Electron's default.
     // The arm64 binary is re-signed ad hoc after its fuses change because an unsigned build
@@ -362,6 +415,7 @@ describe('signing config', () => {
     expect(loaded.mac?.extendInfo).toEqual(config.mac?.extendInfo);
     expect(loaded.electronFuses).toEqual(config.electronFuses);
     expect(loaded.files).toEqual(config.files);
+    expect(loaded.linux).toEqual(config.linux);
   });
 
   it('accepts an App Store Connect API key instead of a keychain profile', async () => {

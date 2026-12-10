@@ -53,7 +53,7 @@ The app logs to `~/Library/Logs/PGMac Android Transfer/main.log` (the previous 5
 npm run make
 ```
 
-This builds the UI and packages it, with the server and its production dependencies, into a universal (Apple silicon and Intel) app. The DMG lands in `release/`, named `PGMac Android Transfer-<version>-universal.dmg`. Open it and drag the app to Applications. It needs macOS to build.
+This builds the UI and packages it, with the server and its production dependencies, into a universal (Apple silicon and Intel) app. The DMG lands in `release/`, named `pgmac-android-transfer-<version>-universal.dmg`. Open it and drag the app to Applications. It needs macOS to build.
 
 `npm run make` builds an unsigned app, so macOS won't open it with a double-click the first time. Right-click it in Applications and choose **Open**, then **Open** again in the dialog (on recent macOS versions you may instead need **Open Anyway** under **System Settings > Privacy & Security**). Later launches open normally.
 
@@ -80,7 +80,7 @@ xcrun stapler validate <app>
 
 #### Releasing
 
-The Release workflow (`.github/workflows/release.yml`) builds the signed, notarized DMG on a macOS runner and attaches it to the tag's GitHub Release, with its SHA-256 in the release notes.
+The Release workflow (`.github/workflows/release.yml`) builds the signed, notarized DMG on a macOS runner and the Linux packages (a `.deb` and an AppImage, each for x64 and arm64) on an Ubuntu runner. Once both builds pass, it attaches all five files to the tag's GitHub Release, with one SHA-256 line per file in the release notes. Notes you write on the Release are kept; publishing the same tag again replaces only the earlier SHA-256 lines.
 
 1. Set `version` in `package.json` and merge it to `main`.
 2. Tag that commit with the same version and push the tag:
@@ -90,9 +90,9 @@ The Release workflow (`.github/workflows/release.yml`) builds the signed, notari
    git push origin v0.1.0
    ```
 
-3. Approve the run when GitHub asks for a review of the `release` environment. Until then the job hasn't started and can't read any signing secret.
+3. Approve the run when GitHub asks for a review of the `release` environment. Until then the macOS build hasn't started and can't read any signing secret. The Linux build needs no secrets and doesn't wait, but nothing is published until both have passed.
 
-Nothing else starts it, apart from **Run workflow** on the Actions tab. A manual run builds the DMG and keeps it as a workflow artifact; it publishes to the Release only when **publish** is checked and the run is started from a `v*` tag.
+Nothing else starts it, apart from **Run workflow** on the Actions tab. A manual run builds the DMG and the Linux packages and keeps them as workflow artifacts; it publishes to the Release only when **publish** is checked and the run is started from a `v*` tag.
 
 The `release` environment holds these secrets:
 
