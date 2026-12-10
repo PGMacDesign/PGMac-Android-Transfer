@@ -25,6 +25,51 @@ export function quitPrompt(count: number) {
   };
 }
 
+/**
+ * The confirmation a window close shows when no transfer would be cancelled, or when the server
+ * didn't say in time (`unknown`), in which case it warns that running transfers are cancelled.
+ */
+export function closePrompt(unknown = false) {
+  return {
+    type: unknown ? ('warning' as const) : ('question' as const),
+    message: 'Quit PGMac Android Transfer?',
+    detail: unknown
+      ? 'Closing the window quits the app and cancels any transfers in progress.'
+      : 'Closing the window quits the app.',
+    buttons: ['Quit', 'Cancel'],
+    defaultId: QUIT_BUTTON,
+    cancelId: CANCEL_BUTTON,
+  };
+}
+
+/**
+ * The one dialog `confirm(count)` shows. A count of 0, or null for a count that never came,
+ * only ever comes from a window close.
+ */
+export function confirmPrompt(count: number | null) {
+  if (count === null) return closePrompt(true);
+  return count > 0 ? quitPrompt(count) : closePrompt();
+}
+
+/** What a window close does. */
+export type CloseDecision = 'allow' | 'confirm' | 'quit';
+
+/**
+ * Linux has no Dock to reopen a closed window from, so there a close becomes a quit; elsewhere
+ * the app keeps running windowless as before. Once the server is being shut down the close is
+ * let through, because `app.quit()` closes the window itself and a prevented close cancels it.
+ * 'confirm' means prevent the close and call `requestClose()`; 'quit' means prevent it and
+ * quit once the close handler has returned, with no server left to ask about transfers.
+ */
+export function closeDecision(
+  platform: string,
+  shuttingDown: boolean,
+  serverRunning: boolean,
+): CloseDecision {
+  if (platform !== 'linux' || shuttingDown) return 'allow';
+  return serverRunning ? 'confirm' : 'quit';
+}
+
 /** The forked server process as the quit sequence uses it. */
 export interface QuitServer {
   /** False once the process has exited (or if it never started). */
@@ -35,8 +80,12 @@ export interface QuitServer {
 
 export interface QuitControllerDeps {
   server(): QuitServer | null;
-  /** Shows the confirmation; resolves true for Quit. Aborting `signal` must close it. */
-  confirm(count: number, signal: AbortSignal): Promise<boolean>;
+  /**
+   * Shows `confirmPrompt(count)`; resolves true for Quit. Aborting `signal` must close it.
+   * Count is 0, or null when the server didn't answer in time, only for a quit started by a
+   * window close.
+   */
+  confirm(count: number | null, signal: AbortSignal): Promise<boolean>;
   /** Ends the app. Called once, after which `allowQuit()` returns true. */
   quit(): void;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -57,6 +106,12 @@ export class QuitController {
   private stopTimers: unknown[] = [];
   private dialog: AbortController | null = null;
   private shutdownDone = false;
+  // Set for a sequence started by a window close: closing a window is easy to do by accident,
+  // so that quit always asks, even with nothing to cancel.
+  private closing = false;
+  // Id of the count request now being waited on. A count that timed out is abandoned, and its
+  // reply may still arrive during a later count; only the current id's reply is an answer.
+  private countId = 0;
   private readonly deps: QuitControllerDeps;
 
   constructor(deps: QuitControllerDeps) {
@@ -82,15 +137,21 @@ export class QuitController {
       this.state = 'done';
       return true;
     }
-    this.state = 'counting';
-    this.countTimer = this.deps.setTimeout(() => {
-      this.countTimer = null;
-      // A server too busy to answer is treated as having nothing to cancel; the shutdown
-      // timeline below still bounds how long it gets.
-      if (this.state === 'counting') this.stop();
-    }, COUNT_TIMEOUT_MS);
-    server.post({ type: 'countActive' });
+    this.startCounting(server, false);
     return false;
+  }
+
+  /**
+   * A window close that `closeDecision` turned into a quit. Like `allowQuit()` it starts the
+   * sequence only from idle, and it confirms before shutting down even with nothing to cancel.
+   * With no server running there is nothing to confirm or count, so it quits at once.
+   */
+  requestClose(): void {
+    if (this.state !== 'idle') return;
+    const server = this.deps.server();
+    // Nothing to count or confirm, and nobody else is quitting yet, so quit now.
+    if (!server?.running()) this.stop();
+    else this.startCounting(server, true);
   }
 
   /** SIGINT or SIGTERM to main: a confirmed quit, closing the dialog if it is open. */
@@ -103,10 +164,10 @@ export class QuitController {
     const m = message as Partial<QuitReply> | null;
     if (typeof m !== 'object' || m === null) return;
     if (m.type === 'activeCount') {
-      if (this.state !== 'counting') return;
+      if (this.state !== 'counting' || m.id !== this.countId) return;
       this.clearCountTimer();
       const count = typeof m.count === 'number' && m.count > 0 ? m.count : 0;
-      if (count === 0) this.stop();
+      if (count === 0) this.nothingActive(0);
       else this.ask(count);
     } else if (m.type === 'shutdownDone') {
       // Only cancels the forced stop; the quit itself waits for the exit.
@@ -121,7 +182,26 @@ export class QuitController {
     else if (this.state === 'counting' || this.state === 'confirming') this.stop();
   }
 
-  private ask(count: number): void {
+  private startCounting(server: QuitServer, closing: boolean): void {
+    this.closing = closing;
+    this.state = 'counting';
+    this.countTimer = this.deps.setTimeout(() => {
+      this.countTimer = null;
+      // A server too busy to answer is treated as having nothing to cancel, except that a close
+      // still asks first. Once the quit goes ahead, the shutdown timeline bounds how long it gets.
+      if (this.state === 'counting') this.nothingActive(null);
+    }, COUNT_TIMEOUT_MS);
+    server.post({ type: 'countActive', id: ++this.countId });
+  }
+
+  // `count` is null when the server didn't answer in time: the close prompt then warns that
+  // transfers may be cancelled rather than implying there are none.
+  private nothingActive(count: 0 | null): void {
+    if (this.closing) this.ask(count);
+    else this.stop();
+  }
+
+  private ask(count: number | null): void {
     this.state = 'confirming';
     const dialog = new AbortController();
     this.dialog = dialog;
@@ -129,8 +209,14 @@ export class QuitController {
       // Superseded: a signal aborted the dialog and the quit is already under way.
       if (this.dialog !== dialog || this.state !== 'confirming') return;
       this.dialog = null;
-      if (quit) this.stop();
-      else this.state = 'idle';
+      if (quit) {
+        this.stop();
+      } else {
+        this.state = 'idle';
+        // The next quit may come from the menu or a shortcut, which asks only when transfers are
+        // active.
+        this.closing = false;
+      }
     };
     // A dialog that fails to show is a Cancel: quitting would cancel transfers unasked.
     this.deps.confirm(count, dialog.signal).then(answered, () => answered(false));

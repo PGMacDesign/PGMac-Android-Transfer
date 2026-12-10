@@ -128,12 +128,12 @@ describe('listenForQuit', () => {
       shutdown: app.shutdown,
       exit: vi.fn(),
     });
-    port.deliver({ type: 'countActive' });
-    expect(port.posted).toEqual([{ type: 'activeCount', count: 0 }]);
+    port.deliver({ type: 'countActive', id: 1 });
+    expect(port.posted).toEqual([{ type: 'activeCount', id: 1, count: 0 }]);
     await startCopies(app, home, ['a.txt', 'b.txt']);
     await vi.waitFor(() => expect(runner.runs).toHaveLength(1));
-    port.deliver({ type: 'countActive' });
-    expect(port.posted.at(-1)).toEqual({ type: 'activeCount', count: 2 });
+    port.deliver({ type: 'countActive', id: 2 });
+    expect(port.posted.at(-1)).toEqual({ type: 'activeCount', id: 2, count: 2 });
     await app.shutdown();
   });
 

@@ -31,7 +31,7 @@ import { dragOutHandler, fallbackDragIcon } from './dragOut.ts';
 import { isExternalUrl, navigationDecision } from './links.ts';
 import { appLogsDir, FileLog, redactedLines } from './log.ts';
 import { appMenuTemplate } from './menu.ts';
-import { QuitController, quitPrompt, QUIT_BUTTON } from './quit.ts';
+import { closeDecision, confirmPrompt, QuitController, QUIT_BUTTON } from './quit.ts';
 import { trashHandler } from './trash.ts';
 import { loadWindowState, saveWindowState, windowStatePath } from './windowState.ts';
 
@@ -87,7 +87,7 @@ const quitter = new QuitController({
     };
   },
   confirm: async (count, signal) => {
-    const { response } = await dialog.showMessageBox({ ...quitPrompt(count), signal });
+    const { response } = await dialog.showMessageBox({ ...confirmPrompt(count), signal });
     return response === QUIT_BUTTON;
   },
   quit: () => app.quit(),
@@ -142,9 +142,17 @@ function createWindow(): BrowserWindow {
   };
   win.on('move', scheduleSave);
   win.on('resize', scheduleSave);
-  win.on('close', () => {
+  win.on('close', (event) => {
     clearTimeout(saveTimer);
     saveBounds(win);
+    const decision = closeDecision(process.platform, quitter.shuttingDown, serverRunning);
+    if (decision === 'allow') return;
+    event.preventDefault();
+    // Quitting from inside this handler would close the window again while the close it is
+    // preventing is still being handled, and a prevented close cancels the quit. Going through
+    // the controller keeps it to one quit however many closes arrive before this runs.
+    if (decision === 'quit') setImmediate(() => quitter.requestClose());
+    else quitter.requestClose();
   });
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
@@ -255,7 +263,8 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => log.write('main', 'Quit'));
 
-// The server and its transfers outlive the window, as Mac apps do; Quit ends them.
+// The server and its transfers outlive the window, as Mac apps do; Quit ends them. On Linux the
+// window's close handler turns a close into a quit instead, so this is reached only mid-quit.
 app.on('window-all-closed', () => {});
 
 // The Dock icon reopens the window on the same server. The page loads afresh and takes the

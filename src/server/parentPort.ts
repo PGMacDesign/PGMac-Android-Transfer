@@ -5,11 +5,15 @@ export interface ForceStopMessage {
   type: 'forceStop';
 }
 
-/** The desktop app's quit requests, answered by `listenForQuit`. */
-export type QuitRequest = { type: 'countActive' } | { type: 'shutdown' };
+/**
+ * The desktop app's quit requests, answered by `listenForQuit`. A count request carries an id
+ * that its reply echoes, so a late reply to an abandoned count can't answer a newer one.
+ */
+export type QuitRequest = { type: 'countActive'; id: number } | { type: 'shutdown' };
 
 /** The server's replies to a `QuitRequest`. */
-export type QuitReply = { type: 'activeCount'; count: number } | { type: 'shutdownDone' };
+export type QuitReply =
+  { type: 'activeCount'; id: number; count: number } | { type: 'shutdownDone' };
 
 /** The receiving half of Electron's `process.parentPort` in a `utilityProcess`. */
 export interface ParentPortReceiver {
@@ -69,7 +73,12 @@ export function listenForQuit(
   parentPort.on('message', (event) => {
     const type = typeOf(event);
     if (type === 'countActive') {
-      parentPort.postMessage({ type: 'activeCount', count: actions.activeCount() });
+      const id = (event.data as { id?: unknown }).id;
+      parentPort.postMessage({
+        type: 'activeCount',
+        id: typeof id === 'number' ? id : 0,
+        count: actions.activeCount(),
+      });
     } else if (type === 'shutdown') {
       void actions.shutdown().then(
         () => {
