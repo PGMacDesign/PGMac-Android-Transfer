@@ -365,7 +365,7 @@ describe('QuitController', () => {
     h.controller.requestClose();
     const firstId = h.countId();
     await vi.advanceTimersByTimeAsync(COUNT_TIMEOUT_MS);
-    expect(h.confirm).toHaveBeenLastCalledWith(0, expect.anything());
+    expect(h.confirm).toHaveBeenLastCalledWith(null, expect.anything());
     h.answer(false);
     await settle();
     expect(h.controller.allowQuit()).toBe(false);
@@ -414,6 +414,19 @@ describe('closePrompt and confirmPrompt', () => {
       defaultId: QUIT_BUTTON,
       cancelId: CANCEL_BUTTON,
     });
+  });
+
+  it('warns that transfers are cancelled when the count is unknown', () => {
+    expect(closePrompt(true)).toMatchObject({
+      type: 'warning',
+      message: 'Quit PGMac Android Transfer?',
+      detail: 'Closing the window quits the app and cancels any transfers in progress.',
+      buttons: ['Quit', 'Cancel'],
+      defaultId: QUIT_BUTTON,
+      cancelId: CANCEL_BUTTON,
+    });
+    expect(confirmPrompt(null)).toEqual(closePrompt(true));
+    expect(closePrompt().type).toBe('question');
   });
 
   it('shows the close prompt for a count of 0 and the transfer prompt otherwise', () => {
@@ -497,11 +510,12 @@ describe('QuitController close-initiated quit', () => {
     expect(h.controller.shuttingDown).toBe(false);
   });
 
-  it('a count that never arrives still shows the close prompt rather than quitting', async () => {
+  it('a count that never arrives shows the close prompt warning about transfers, not a quit', async () => {
     const h = harness();
     h.controller.requestClose();
     await vi.advanceTimersByTimeAsync(COUNT_TIMEOUT_MS);
-    expect(h.confirm).toHaveBeenCalledExactlyOnceWith(0, expect.any(AbortSignal));
+    expect(h.confirm).toHaveBeenCalledExactlyOnceWith(null, expect.any(AbortSignal));
+    expect(confirmPrompt(null)).toEqual(closePrompt(true));
     expect(h.posted).toEqual(['countActive']);
     // A late count doesn't bring up a second dialog.
     h.reply({ type: 'activeCount', count: 3 });

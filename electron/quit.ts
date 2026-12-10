@@ -25,20 +25,29 @@ export function quitPrompt(count: number) {
   };
 }
 
-/** The confirmation a window close shows when no transfer would be cancelled. */
-export function closePrompt() {
+/**
+ * The confirmation a window close shows when no transfer would be cancelled, or when the server
+ * didn't say in time (`unknown`), in which case it warns that running transfers are cancelled.
+ */
+export function closePrompt(unknown = false) {
   return {
-    type: 'question' as const,
+    type: unknown ? ('warning' as const) : ('question' as const),
     message: 'Quit PGMac Android Transfer?',
-    detail: 'Closing the window quits the app.',
+    detail: unknown
+      ? 'Closing the window quits the app and cancels any transfers in progress.'
+      : 'Closing the window quits the app.',
     buttons: ['Quit', 'Cancel'],
     defaultId: QUIT_BUTTON,
     cancelId: CANCEL_BUTTON,
   };
 }
 
-/** The one dialog `confirm(count)` shows: a count of 0 only ever comes from a window close. */
-export function confirmPrompt(count: number) {
+/**
+ * The one dialog `confirm(count)` shows. A count of 0, or null for a count that never came,
+ * only ever comes from a window close.
+ */
+export function confirmPrompt(count: number | null) {
+  if (count === null) return closePrompt(true);
   return count > 0 ? quitPrompt(count) : closePrompt();
 }
 
@@ -73,9 +82,10 @@ export interface QuitControllerDeps {
   server(): QuitServer | null;
   /**
    * Shows `confirmPrompt(count)`; resolves true for Quit. Aborting `signal` must close it.
-   * Count is 0 only for a quit started by a window close.
+   * Count is 0, or null when the server didn't answer in time, only for a quit started by a
+   * window close.
    */
-  confirm(count: number, signal: AbortSignal): Promise<boolean>;
+  confirm(count: number | null, signal: AbortSignal): Promise<boolean>;
   /** Ends the app. Called once, after which `allowQuit()` returns true. */
   quit(): void;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -133,7 +143,8 @@ export class QuitController {
 
   /**
    * A window close that `closeDecision` turned into a quit. Like `allowQuit()` it starts the
-   * sequence only from idle, but it always confirms before shutting down.
+   * sequence only from idle, and it confirms before shutting down even with nothing to cancel.
+   * With no server running there is nothing to confirm or count, so it quits at once.
    */
   requestClose(): void {
     if (this.state !== 'idle') return;
@@ -156,7 +167,7 @@ export class QuitController {
       if (this.state !== 'counting' || m.id !== this.countId) return;
       this.clearCountTimer();
       const count = typeof m.count === 'number' && m.count > 0 ? m.count : 0;
-      if (count === 0) this.nothingActive();
+      if (count === 0) this.nothingActive(0);
       else this.ask(count);
     } else if (m.type === 'shutdownDone') {
       // Only cancels the forced stop; the quit itself waits for the exit.
@@ -176,19 +187,21 @@ export class QuitController {
     this.state = 'counting';
     this.countTimer = this.deps.setTimeout(() => {
       this.countTimer = null;
-      // A server too busy to answer is treated as having nothing to cancel; once the quit goes
-      // ahead, the shutdown timeline below still bounds how long it gets.
-      if (this.state === 'counting') this.nothingActive();
+      // A server too busy to answer is treated as having nothing to cancel, except that a close
+      // still asks first. Once the quit goes ahead, the shutdown timeline bounds how long it gets.
+      if (this.state === 'counting') this.nothingActive(null);
     }, COUNT_TIMEOUT_MS);
     server.post({ type: 'countActive', id: ++this.countId });
   }
 
-  private nothingActive(): void {
-    if (this.closing) this.ask(0);
+  // `count` is null when the server didn't answer in time: the close prompt then warns that
+  // transfers may be cancelled rather than implying there are none.
+  private nothingActive(count: 0 | null): void {
+    if (this.closing) this.ask(count);
     else this.stop();
   }
 
-  private ask(count: number): void {
+  private ask(count: number | null): void {
     this.state = 'confirming';
     const dialog = new AbortController();
     this.dialog = dialog;
