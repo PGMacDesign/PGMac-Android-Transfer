@@ -54,6 +54,8 @@ describe('computerIcon and adbInstall', () => {
     expect(adbInstall('linux').cmd).toContain('platform-tools-latest-linux.zip');
     expect(adbInstall('linux').cmd).toContain('-d ~/Android/Sdk');
     expect(adbInstall('linux').how).toContain('Ubuntu 24.04');
+    // Ubuntu's adb has no mDNS, so the hint must not offer it as a QR-capable equal.
+    expect(adbInstall('linux').how).toContain('can’t pair by QR code');
     expect(adbInstall('linux').how).not.toContain('Homebrew');
   });
 });
