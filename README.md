@@ -163,11 +163,11 @@ The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$
   curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk
   ```
 
-  The app checks `PATH` first, so if an older `adb` is already installed (for example Ubuntu's package), pick `~/Android/Sdk/platform-tools/adb` under **Settings…** instead.
+  The app checks `PATH` first, so if an older `adb` is already installed (for example Ubuntu's package), point the app at the new one under **Settings…**: **Locate adb…** in the desktop app, or in browser mode paste the full path that `realpath ~/Android/Sdk/platform-tools/adb` prints (the field doesn't expand `~`).
 
-- **Ubuntu's package:** `sudo apt install adb` works on Ubuntu 24.04 or later. The 22.04 package is too old for WiFi pairing (it predates platform tools 30), so on 22.04 use Google's platform tools. Google ships no arm64 Linux build, so arm64 computers need Ubuntu 24.04 or later and its `adb` package.
+- **Ubuntu's package:** `sudo apt install adb` works on Ubuntu 24.04 or later. The 22.04 package is too old for WiFi pairing (it predates platform tools 30), so on 22.04 use Google's platform tools. Google ships no arm64 Linux build, so WiFi pairing on an arm64 computer needs Ubuntu 24.04 or later and its `adb` package. USB works with Ubuntu's `adb` on 22.04 too.
 
-WiFi discovery and QR pairing rely on adb's own mDNS discovery on Linux, so the phone and the computer must be on the same network, with mDNS not blocked between them. If the phone isn't found, use **Pair a new device > Pairing code**. If pairing succeeds but the phone still doesn't connect, run `adb connect <IP>:<port>` with the address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port), then click **Start Session**.
+WiFi discovery and QR pairing rely on adb's own mDNS discovery on Linux, so the phone and the computer must be on the same network, with mDNS not blocked between them. If the phone isn't found, use **Pair a new device > Pairing code**. If pairing succeeds but the phone still doesn't connect, run `adb connect <IP>:<port>` (with Google's platform tools, `~/Android/Sdk/platform-tools/adb connect <IP>:<port>`, since they aren't on your `PATH`) with the address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port), then click **Start Session**.
 
 ### USB
 
