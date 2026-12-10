@@ -149,8 +149,9 @@ function createWindow(): BrowserWindow {
     if (decision === 'allow') return;
     event.preventDefault();
     // Quitting from inside this handler would close the window again while the close it is
-    // preventing is still being handled, and a prevented close cancels the quit.
-    if (decision === 'quit') setImmediate(() => app.quit());
+    // preventing is still being handled, and a prevented close cancels the quit. Going through
+    // the controller keeps it to one quit however many closes arrive before this runs.
+    if (decision === 'quit') setImmediate(() => quitter.requestClose());
     else quitter.requestClose();
   });
   win.on('closed', () => {

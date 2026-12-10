@@ -683,6 +683,17 @@ describe('QuitController close-initiated quit', () => {
   });
 });
 
+describe('requestClose with the server gone', () => {
+  it('quits once however many closes arrive', () => {
+    const h = harness({ running: false });
+    h.controller.requestClose();
+    h.controller.requestClose();
+    h.controller.requestClose();
+    expect(h.quit).toHaveBeenCalledOnce();
+    expect(h.confirm).not.toHaveBeenCalled();
+  });
+});
+
 describe('window close wiring in main', () => {
   it('decides from process.platform, keeps the bounds save, and quits or asks only when prevented', () => {
     const main = readFileSync(
@@ -690,7 +701,7 @@ describe('window close wiring in main', () => {
       'utf8',
     );
     expect(main).toMatch(
-      /win\.on\('close', \(event\) => \{\s*clearTimeout\(saveTimer\);\s*saveBounds\(win\);\s*const decision = closeDecision\(process\.platform, quitter\.shuttingDown, serverRunning\);\s*if \(decision === 'allow'\) return;\s*event\.preventDefault\(\);\s*(?:\/\/.*\s*)*if \(decision === 'quit'\) setImmediate\(\(\) => app\.quit\(\)\);\s*else quitter\.requestClose\(\);\s*\}\);/,
+      /win\.on\('close', \(event\) => \{\s*clearTimeout\(saveTimer\);\s*saveBounds\(win\);\s*const decision = closeDecision\(process\.platform, quitter\.shuttingDown, serverRunning\);\s*if \(decision === 'allow'\) return;\s*event\.preventDefault\(\);\s*(?:\/\/.*\s*)*if \(decision === 'quit'\) setImmediate\(\(\) => quitter\.requestClose\(\)\);\s*else quitter\.requestClose\(\);\s*\}\);/,
     );
     expect(main).toMatch(/dialog\.showMessageBox\(\{ \.\.\.confirmPrompt\(count\), signal \}\)/);
   });
