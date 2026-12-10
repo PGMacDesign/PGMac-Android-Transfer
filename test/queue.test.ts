@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_LOST,
   NO_STAGING_SPACE,
+  noStagingSpace,
   UPLOAD_INTERRUPTED,
   TransferQueue,
   planDirection,
@@ -91,6 +92,14 @@ function setup(
     newSession: () => sessionId++,
   };
 }
+
+describe('noStagingSpace', () => {
+  it('names this Mac on macOS and this computer elsewhere', () => {
+    expect(noStagingSpace('darwin')).toBe('Not enough space on this Mac to stage these files.');
+    expect(noStagingSpace('linux')).toBe('Not enough space on this computer to stage these files.');
+    expect(noStagingSpace('other')).toBe('Not enough space on this computer to stage these files.');
+  });
+});
 
 describe('TransferQueue', () => {
   it('never runs more than the limit and drains every job (slot release + liveness)', async () => {

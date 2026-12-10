@@ -33,6 +33,7 @@ import { usePrefs } from './prefs.ts';
 import { getStoreState, startStore, useStore } from './store.ts';
 import { EXPIRED_TOKEN_MESSAGE, NO_TOKEN_MESSAGE } from './token.ts';
 import { runUploads } from './uploader.ts';
+import { fileManagerName, thisComputerTitle, trashRestoreHint } from './wording.ts';
 
 type ModalState =
   | { kind: 'searching' }
@@ -100,6 +101,8 @@ function Workspace() {
 
   const session = snap?.session ?? null;
   const pairing = snap?.pairing ?? null;
+  // Nothing that shows platform wording renders before the first snapshot arrives.
+  const platform = snap?.mac.platform ?? 'darwin';
   const st = session?.state ?? 'idle';
   const live = st === 'connected' || st === 'reconnecting' || st === 'lost';
   const deviceName = session?.device?.model ?? 'the device';
@@ -219,7 +222,7 @@ function Workspace() {
 
   // ------------------------------------------------------------ transfers
 
-  const sideName = (side: Side) => (side === 'android' ? deviceName : 'This Mac');
+  const sideName = (side: Side) => (side === 'android' ? deviceName : thisComputerTitle(platform));
 
   const startUploads = (drops: FinderDrop[], uploads: { name: string; jobId: string }[]) => {
     const byName = new Map(drops.map((d) => [d.item.name, d]));
@@ -266,7 +269,7 @@ function Workspace() {
           itemCount: plan.itemCount,
           conflicts: plan.conflicts,
           existingLabel: `On ${sideName(to)}`,
-          incomingLabel: 'From Finder',
+          incomingLabel: `From ${fileManagerName(platform)}`,
         },
       });
     } catch (e) {
@@ -345,7 +348,7 @@ function Workspace() {
           }
         : {
             title: `Move ${what} to Trash?`,
-            body: 'You can restore them from the Trash in Finder.',
+            body: trashRestoreHint(platform),
             danger: false,
             icon: 'delete',
             tone: 'neutral',
@@ -492,6 +495,7 @@ function Workspace() {
   const paneCommon = {
     session,
     home: snap.mac.home,
+    platform,
     macStorage: snap.mac.storage,
     fsVersions: store.fsVersions,
     listEpoch: store.listEpoch,
@@ -507,8 +511,8 @@ function Workspace() {
     onFinderDrop: (to: Side, destDir: string, captured: CapturedDrop) =>
       void requestFinderDrop(to, destDir, captured),
     onReveal: requestReveal,
-    revealLabel: revealLabel(snap.mac.platform),
-    downloadRevealLabel: downloadRevealLabel(snap.mac.platform),
+    revealLabel: revealLabel(platform),
+    downloadRevealLabel: downloadRevealLabel(platform),
     onDeleteRequest: requestDelete,
     onToast: showToast,
     onStartSession: () => void startSession(),
@@ -538,6 +542,7 @@ function Workspace() {
 
       {!adbFound ? (
         <AdbMissing
+          platform={platform}
           onCheck={async () => {
             try {
               const r = await api.recheckAdb();
@@ -572,6 +577,7 @@ function Workspace() {
           <TransferPanel
             jobs={snap.jobs}
             sessionState={st}
+            platform={platform}
             maxConcurrent={snap.settings.maxConcurrent}
             onSetParallel={(n) => {
               api.settings({ maxConcurrent: n }).catch(fail);
@@ -645,7 +651,7 @@ function Workspace() {
       {modal?.kind === 'downloads' ? (
         <DownloadsModal
           current={snap.settings.downloadsDir}
-          revealLabel={downloadRevealLabel(snap.mac.platform)}
+          revealLabel={downloadRevealLabel(platform)}
           onSave={async (dir) => {
             await api.settings({ downloadsDir: dir });
             setModal(null);

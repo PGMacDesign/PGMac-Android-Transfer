@@ -1,5 +1,6 @@
-import type { FileEntry, Side } from '../shared/protocol.ts';
+import type { FileEntry, Platform, Side } from '../shared/protocol.ts';
 import { ANDROID_ROOT } from '../shared/protocol.ts';
+import { diskRootName } from './wording.ts';
 
 export function joinPath(dir: string, name: string): string {
   return dir.endsWith('/') ? dir + name : `${dir}/${name}`;
@@ -30,14 +31,14 @@ export interface Crumb {
   path: string;
 }
 
-export function crumbsFor(side: Side, path: string, home: string): Crumb[] {
+export function crumbsFor(side: Side, path: string, home: string, platform: Platform): Crumb[] {
   let root: Crumb;
   if (side === 'android' && isUnder(path, ANDROID_ROOT)) {
     root = { label: 'Internal storage', path: ANDROID_ROOT };
   } else if (side === 'mac' && home && isUnder(path, home)) {
     root = { label: baseName(home), path: home };
   } else {
-    root = { label: side === 'mac' ? 'Macintosh HD' : '/', path: '/' };
+    root = { label: side === 'mac' ? diskRootName(platform) : '/', path: '/' };
   }
   const rest = path.slice(root.path.length).split('/').filter(Boolean);
   const crumbs = [root];

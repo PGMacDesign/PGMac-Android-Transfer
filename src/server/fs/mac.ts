@@ -20,11 +20,19 @@ import {
   type FileEntry,
   type StorageInfo,
 } from '../../shared/protocol.ts';
+import { currentPlatform } from '../platform.ts';
 import { baseName, replaceBackupPath, validateName } from './paths.ts';
 import { offlineError, type Mount } from './volumes.ts';
 import type { SideFs } from './types.ts';
 
 const run = promisify(execFile);
+
+/** The message for a path the OS won't let the server read or change. */
+export function accessDenied(name: string, platform = currentPlatform()): string {
+  return platform === 'darwin'
+    ? `macOS won't allow access to “${name}”.`
+    : `Permission denied for “${name}”.`;
+}
 
 function mapFsError(err: unknown, p: string): never {
   if (err instanceof HttpError) throw err;
@@ -32,7 +40,7 @@ function mapFsError(err: unknown, p: string): never {
   if (code === 'ENOENT') throw notFound(`“${baseName(p)}” was not found.`);
   if (code === 'EEXIST' || code === 'ENOTEMPTY') throw exists(`“${baseName(p)}” already exists.`);
   if (code === 'EACCES' || code === 'EPERM') {
-    throw new HttpError(403, `macOS won't allow access to “${baseName(p)}”.`);
+    throw new HttpError(403, accessDenied(baseName(p)));
   }
   throw new HttpError(500, (err as Error).message);
 }

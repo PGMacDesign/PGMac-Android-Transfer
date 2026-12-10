@@ -34,23 +34,33 @@ describe('path helpers', () => {
     expect(isAtRoot('mac', '/')).toBe(true);
   });
   it('builds crumbs relative to the pane root', () => {
-    expect(crumbsFor('android', '/sdcard/DCIM/Camera', '/Users/pat')).toEqual([
+    expect(crumbsFor('android', '/sdcard/DCIM/Camera', '/Users/pat', 'darwin')).toEqual([
       { label: 'Internal storage', path: '/sdcard' },
       { label: 'DCIM', path: '/sdcard/DCIM' },
       { label: 'Camera', path: '/sdcard/DCIM/Camera' },
     ]);
-    expect(crumbsFor('mac', '/Users/pat/Downloads', '/Users/pat')).toEqual([
+    expect(crumbsFor('mac', '/Users/pat/Downloads', '/Users/pat', 'darwin')).toEqual([
       { label: 'pat', path: '/Users/pat' },
       { label: 'Downloads', path: '/Users/pat/Downloads' },
     ]);
-    expect(crumbsFor('mac', '/Volumes/USB', '/Users/pat')).toEqual([
+    expect(crumbsFor('mac', '/Volumes/USB', '/Users/pat', 'darwin')).toEqual([
       { label: 'Macintosh HD', path: '/' },
       { label: 'Volumes', path: '/Volumes' },
       { label: 'USB', path: '/Volumes/USB' },
     ]);
   });
+  it('roots the local disk at / on Linux, outside home', () => {
+    expect(crumbsFor('mac', '/home', '/home/pat', 'linux')).toEqual([
+      { label: '/', path: '/' },
+      { label: 'home', path: '/home' },
+    ]);
+    expect(crumbsFor('mac', '/home/pat/Downloads', '/home/pat', 'linux')[0]).toEqual({
+      label: 'pat',
+      path: '/home/pat',
+    });
+  });
   it('does not treat a sibling with a shared prefix as inside home', () => {
-    expect(crumbsFor('mac', '/Users/patrick', '/Users/pat')[0]).toEqual({
+    expect(crumbsFor('mac', '/Users/patrick', '/Users/pat', 'darwin')[0]).toEqual({
       label: 'Macintosh HD',
       path: '/',
     });

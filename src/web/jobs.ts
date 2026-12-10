@@ -1,40 +1,43 @@
 import type { Job, Platform, SessionState } from '../shared/protocol.ts';
+import { computerName, fileManagerName } from './wording.ts';
 
 /** "Show in Finder" on macOS; Linux file managers aren't called Finder. */
-export const revealLabel = (platform: Platform): string =>
-  platform === 'darwin' ? 'Show in Finder' : 'Show in Files';
+export const revealLabel = (platform: Platform): string => `Show in ${fileManagerName(platform)}`;
 
 /** Phone items have to be copied to the downloads folder before they can be shown. */
 export const downloadRevealLabel = (platform: Platform): string =>
   `Download & ${revealLabel(platform)}`;
 
 /** Where a job's bytes come from and go to, e.g. "Finder → phone". */
-export function routeLabel(job: Pick<Job, 'direction' | 'origin'>): string {
-  const to = job.direction === 'push' ? 'phone' : 'Mac';
-  if (job.origin === 'finder') return `Finder → ${to}`;
-  if (job.direction === 'pull') return 'Phone → Mac';
-  return job.direction === 'copy' ? 'Mac → Mac' : 'Mac → phone';
+export function routeLabel(job: Pick<Job, 'direction' | 'origin'>, platform: Platform): string {
+  const computer = computerName(platform);
+  const to = job.direction === 'push' ? 'phone' : computer;
+  if (job.origin === 'finder') return `${fileManagerName(platform)} → ${to}`;
+  if (job.direction === 'pull') return `Phone → ${computer}`;
+  return job.direction === 'copy' ? `${computer} → ${computer}` : `${computer} → phone`;
 }
 
 /**
- * Second line of a job row. A Finder job first reads the dropped files onto this Mac, which
+ * Second line of a job row. A Finder job first reads the dropped files onto this computer, which
  * needs no device, so that phase says so instead of looking like bytes reaching the phone.
  */
 export function jobDetail(
   job: Pick<Job, 'direction' | 'origin' | 'status' | 'destDir'>,
   sessionState: SessionState,
+  platform: Platform,
 ): string {
-  const route = routeLabel(job);
+  const route = routeLabel(job, platform);
   if (job.status !== 'uploading') return `${route} · ${job.destDir}`;
+  const reading = `Reading from ${fileManagerName(platform)}`;
   if (job.direction !== 'copy' && sessionState === 'reconnecting') {
-    return `${route} · Reading from Finder; sends when the phone is back`;
+    return `${route} · ${reading}; sends when the phone is back`;
   }
-  return `${route} · Reading from Finder`;
+  return `${route} · ${reading}`;
 }
 
 /** Hover text for a job's name. A Finder job's srcPath is the server's staging copy. */
-export const sourceTitle = (job: Pick<Job, 'origin' | 'srcPath'>): string =>
-  job.origin === 'finder' ? 'From Finder' : job.srcPath;
+export const sourceTitle = (job: Pick<Job, 'origin' | 'srcPath'>, platform: Platform): string =>
+  job.origin === 'finder' ? `From ${fileManagerName(platform)}` : job.srcPath;
 
 export const isActive = (job: Pick<Job, 'status'>): boolean =>
   job.status === 'running' || job.status === 'queued' || job.status === 'uploading';

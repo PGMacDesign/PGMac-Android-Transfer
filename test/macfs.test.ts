@@ -11,7 +11,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { MacFs, moveToTrash, type TrashDeps } from '../src/server/fs/mac.ts';
+import { accessDenied, MacFs, moveToTrash, type TrashDeps } from '../src/server/fs/mac.ts';
 import { HttpError } from '../src/server/errors.ts';
 
 async function tmp() {
@@ -382,5 +382,13 @@ describe('moving to the Trash', () => {
       message: 'Could not move to Trash: Permission denied',
     });
     expect(await readdir(d)).toEqual(['a.txt']);
+  });
+});
+
+describe('accessDenied', () => {
+  it('blames macOS only on macOS', () => {
+    expect(accessDenied('root', 'darwin')).toBe("macOS won't allow access to “root”.");
+    expect(accessDenied('root', 'linux')).toBe('Permission denied for “root”.');
+    expect(accessDenied('root', 'other')).toBe('Permission denied for “root”.');
   });
 });
