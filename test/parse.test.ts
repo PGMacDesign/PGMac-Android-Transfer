@@ -143,11 +143,27 @@ describe('adb output parsers', () => {
       'Failed: Unable to start pairing client: unable to connect to 192.168.1.42:41827: No route to host',
       'error: unable to connect to 192.168.1.42:41827: no route to host',
     ]) {
-      expect(parsePairResult(out)).toEqual({ ok: false, error: ADB_BLOCKED_ERROR });
+      expect(parsePairResult(out, 'darwin')).toEqual({ ok: false, error: ADB_BLOCKED_ERROR });
     }
     expect(
-      parseConnectOutcome('failed to connect to 192.168.1.42:37115: No route to host'),
+      parseConnectOutcome('failed to connect to 192.168.1.42:37115: No route to host', 'darwin'),
     ).toEqual({ ok: false, error: ADB_BLOCKED_ERROR });
+  });
+
+  it('treats no route to host on Linux as an unreachable phone, not a macOS block', () => {
+    expect(
+      parsePairResult(
+        'Failed: Unable to start pairing client: unable to connect to 192.168.1.42:41827: No route to host',
+        'linux',
+      ),
+    ).toEqual({
+      ok: false,
+      error:
+        'Could not reach the phone at that address. Check the IP and port on the pairing screen.',
+    });
+    expect(
+      parseConnectOutcome('failed to connect to 192.168.1.42:37115: No route to host', 'linux'),
+    ).toEqual({ ok: false, error: null });
   });
 
   it('keeps the address message for other unreachable pairing failures', () => {

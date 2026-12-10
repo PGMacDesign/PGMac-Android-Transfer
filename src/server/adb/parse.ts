@@ -1,4 +1,11 @@
-import type { BatteryInfo, FileEntry, StorageInfo, Transport } from '../../shared/protocol.ts';
+import type {
+  BatteryInfo,
+  FileEntry,
+  Platform,
+  StorageInfo,
+  Transport,
+} from '../../shared/protocol.ts';
+import { currentPlatform } from '../platform.ts';
 
 export interface MdnsService {
   instance: string;
@@ -176,10 +183,18 @@ export const ADB_BLOCKED_ERROR =
 
 const NO_ROUTE = /no route to host/i;
 
+// "No route to host" on every LAN address means the Local Network block only on macOS. On Linux
+// it means the phone isn't reachable, which the generic unreachable handling already covers.
+const lanBlocked = (out: string, platform: Platform): boolean =>
+  platform === 'darwin' && NO_ROUTE.test(out);
+
 /** `adb pair` exits 0 even on failure; success is only visible in its output. */
-export function parsePairResult(out: string): { ok: true } | { ok: false; error: string } {
+export function parsePairResult(
+  out: string,
+  platform: Platform = currentPlatform(),
+): { ok: true } | { ok: false; error: string } {
   if (/Successfully paired/i.test(out)) return { ok: true };
-  if (NO_ROUTE.test(out)) return { ok: false, error: ADB_BLOCKED_ERROR };
+  if (lanBlocked(out, platform)) return { ok: false, error: ADB_BLOCKED_ERROR };
   const failed = /Failed:\s*(.+)/i.exec(out)?.[1]?.trim();
   if (failed && /password|wrong/i.test(failed)) {
     return {
@@ -206,9 +221,12 @@ export function parseConnectResult(out: string): boolean {
 export type ConnectResult = { ok: true } | { ok: false; error: string | null };
 
 /** `parseConnectResult` plus the reason for a failure, when there is one the user can act on. */
-export function parseConnectOutcome(out: string): ConnectResult {
+export function parseConnectOutcome(
+  out: string,
+  platform: Platform = currentPlatform(),
+): ConnectResult {
   if (parseConnectResult(out)) return { ok: true };
-  return { ok: false, error: NO_ROUTE.test(out) ? ADB_BLOCKED_ERROR : null };
+  return { ok: false, error: lanBlocked(out, platform) ? ADB_BLOCKED_ERROR : null };
 }
 
 /**
