@@ -19,10 +19,12 @@ It uses Android's built-in **Wireless debugging** (ADB), so nothing gets install
 
 ## Requirements
 
-- macOS (Linux should work but is untested)
-- [Node.js](https://nodejs.org) 22.18 or newer
-- Android platform tools (`adb`): `brew install android-platform-tools`
-- An Android 11+ phone on the same WiFi network as the Mac, with **Developer options** enabled
+- macOS, or Ubuntu 22.04 or later on x64 or arm64 (see [Linux](#linux))
+- [Node.js](https://nodejs.org) 22.18 or newer, to run from source
+- Android platform tools (`adb`): `brew install android-platform-tools` on macOS; on Linux see [adb on Linux](#adb-on-linux)
+- An Android 11+ phone on the same WiFi network as the computer, with **Developer options** enabled
+
+The desktop app is on the [Releases page](https://github.com/PGMacDesign/PGMac-Android-Transfer/releases): the DMG for macOS, or a `.deb` or AppImage for Linux. Each release's notes list a SHA-256 checksum for every file.
 
 ## Getting started
 
@@ -126,6 +128,64 @@ The session stays up until you end it. If the phone drops off the network, the a
 
 Android turns Wireless debugging off when the phone switches WiFi networks. If Start Session can't find the phone, check that the toggle is still on.
 
+## Linux
+
+The Linux desktop app is new and hasn't had the same use as the macOS one. It's built for Ubuntu 22.04 or later, on x64 or arm64.
+
+### Install
+
+Download a package for your architecture from the [Releases page](https://github.com/PGMacDesign/PGMac-Android-Transfer/releases). To check a download, run `sha256sum <file>` and compare the result with the file's `SHA-256 (<file>): ...` line in the release notes.
+
+**`.deb` (recommended):** download the `.deb` for your architecture (`amd64` or `arm64`), then install it:
+
+```sh
+sudo apt install ./pgmac-android-transfer_<version>_<arch>.deb
+```
+
+It appears in the app menu, and the `pgmac-android-transfer` command starts it. The package also installs an AppArmor profile, which Electron's sandbox needs on Ubuntu 24.04.
+
+**AppImage:** download `pgmac-android-transfer-<version>-<arch>.AppImage`, make it executable and run it:
+
+```sh
+chmod +x pgmac-android-transfer-<version>-<arch>.AppImage
+./pgmac-android-transfer-<version>-<arch>.AppImage
+```
+
+AppImages need libfuse2: `sudo apt install libfuse2` on Ubuntu 22.04, or `sudo apt install libfuse2t64` on 24.04. Ubuntu 24.04 restricts unprivileged user namespaces, and the AppImage has no AppArmor profile, so its launcher detects this and starts the app without Chromium's sandbox (it adds `--no-sandbox`). Use the `.deb` on 24.04 to keep the sandbox.
+
+### adb on Linux
+
+The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$ANDROID_SDK_ROOT/platform-tools`, and in `~/Android/Sdk/platform-tools`. You can also pick the file under **Settings…** (**Locate adb…** in the desktop app), or set `ADB_PATH` in `.env` for browser mode.
+
+- **Google's platform tools (recommended, x64 only):** download them into `~/Android/Sdk`, where the app finds them:
+
+  ```sh
+  curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk
+  ```
+
+- **Ubuntu's package:** `sudo apt install adb` works on Ubuntu 24.04 or later. The 22.04 package is too old for WiFi pairing (it predates platform tools 30), so on 22.04 use Google's platform tools. Google ships no arm64 Linux build, so arm64 computers need Ubuntu 24.04 or later and its `adb` package.
+
+WiFi discovery and QR pairing rely on adb's own mDNS discovery on Linux, so the phone and the computer must be on the same network, with mDNS not blocked between them. If the phone isn't found, use **Pair a new device > Pairing code**.
+
+### USB
+
+To use a phone over USB, install Android's udev rules and add yourself to the `plugdev` group:
+
+```sh
+sudo apt install android-sdk-platform-tools-common
+sudo usermod -aG plugdev $USER
+```
+
+Log out and back in, connect the phone, and accept the USB debugging prompt on it.
+
+### Closing the window
+
+On Linux, closing the window (the title bar button or Ctrl+W) asks "Quit PGMac Android Transfer?". **Quit** quits the app, and the prompt warns first when transfers in progress would be cancelled. **Cancel** keeps it open. On macOS the app keeps running after its window closes.
+
+### Logs
+
+**Help > Show Logs** opens the folder holding the log file, `main.log` (the previous 5 MB in `main.old.log`). On Linux it's `$XDG_STATE_HOME/pgmac-android-transfer/logs`, by default `~/.local/state/pgmac-android-transfer/logs`. On macOS it's `~/Library/Logs/PGMac Android Transfer`.
+
 ## Settings
 
 **Settings…** in the menu sets the default device IP and the adb path. Leave a field empty to fall back to `DEFAULT_DEVICE_IP` or `ADB_PATH` from `.env`, and otherwise to choosing a device each time and finding adb automatically. In the desktop app, **Locate adb…** picks the file in a Finder dialog. Changes apply at once and are kept across restarts.
@@ -171,7 +231,7 @@ npm run format
 
 ## Troubleshooting
 
-- **"Android platform tools are required"**: install them with `brew install android-platform-tools`, or set the adb path under **Settings…** (or `ADB_PATH`), then click **Check again**.
+- **"Android platform tools are required"**: install them with `brew install android-platform-tools` on macOS (on Linux see [adb on Linux](#adb-on-linux)), or set the adb path under **Settings…** (or `ADB_PATH`), then click **Check again**.
 - **Start Session finds nothing**: confirm Wireless debugging is on and the phone and Mac are on the same network. Some routers block mDNS between devices; use **Pair a new device > Pairing code** in that case.
 - **"Port 4848 is already in use"**: the app is probably already running. Open `http://127.0.0.1:4848`, or set a different `PORT`.
 - **"macOS is blocking adb from your local network. Quit any tools using adb, run `adb kill-server && adb start-server` in Terminal, then try again."**: the unsigned desktop app has no Local Network permission, and macOS applies that to the adb daemon the app starts, so every phone address fails with `No route to host`. Quit Android Studio and anything else using adb, then restart the daemon from Terminal so it runs with Terminal's permission:

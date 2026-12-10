@@ -24,7 +24,9 @@ A local web app for moving files between a Mac and an Android device over WiFi, 
 
 ADB over WiFi (Android 11+ Wireless Debugging). The backend shells out to the `adb` CLI via `child_process` (no JS ADB library) because pairing and mDNS discovery live only in the CLI.
 
-`adb` resolution order: `ADB_PATH` env, `PATH`, Homebrew (`/opt/homebrew/bin`, then `/usr/local/bin`), `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools`, `~/Library/Android/sdk/platform-tools`, `~/Android/Sdk/platform-tools`. The Homebrew folders are checked explicitly because an app launched from the Dock or Finder gets launchd's `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), which leaves them out. If none resolve, the UI shows an install hint (`brew install android-platform-tools`).
+`adb` resolution order: `ADB_PATH` env, `PATH`, Homebrew (`/opt/homebrew/bin`, then `/usr/local/bin`), `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools`, `~/Library/Android/sdk/platform-tools`, `~/Android/Sdk/platform-tools`. The Homebrew folders are checked explicitly because an app launched from the Dock or Finder gets launchd's `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), which leaves them out. If none resolve, the UI shows an install hint: Homebrew (`brew install android-platform-tools`) on macOS, and on Linux a download of Google's platform tools into `~/Android/Sdk`, with Ubuntu's `adb` package (24.04 or later) for arm64, since Google ships no arm64 Linux build and older distribution packages predate WiFi pairing.
+
+On Linux, discovery and QR pairing rely on adb's own mDNS; the `dns-sd` fallback is macOS only.
 
 The packaged app needs macOS Local Network permission for discovery and pairing. macOS attributes the adb daemon and the `dns-sd` fallback to the app that starts them, so the app's Info.plist declares `NSLocalNetworkUsageDescription` and the `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp` Bonjour types; without them macOS denies access silently and QR pairing times out.
 
@@ -57,7 +59,7 @@ Wireless Debugging uses a random port that changes each time it is toggled, so t
 
 - Confirms if transfers are active, cancels the queue, runs `adb disconnect <serial>` (wireless only), clears the Android pane. The server keeps running.
 - Closing the browser tab does not end the session; state lives on the server and the page resyncs on reload.
-- The server exits on Ctrl+C or the Quit menu item.
+- The server exits on Ctrl+C or the Quit menu item. In the desktop app on Linux, closing the window also quits, after a confirmation (see Desktop app).
 
 **Device info** (Android pane header): model name, battery level + charging state (`dumpsys battery`, every 30 s), `/sdcard` free/total (`df`). Mac pane header: free/total disk space.
 
@@ -123,6 +125,13 @@ Loopback is shared by every process and every user account on the Mac, and the H
 - An `API_TOKEN` that is set but blank in the environment doesn't hide one set in `.env`: `loadConfig` drops it before loading the file.
 - The page reads the fragment once, keeps the token in `sessionStorage` (a reload of the same tab keeps working) and clears the fragment with `history.replaceState`. Without a token it shows a message pointing to the printed link.
 - When the WebSocket closes, the page sends an authenticated `GET /api/snapshot` before reconnecting. A 401 means the server was restarted with a new token, so the page stops retrying and says its link has expired; any other result reconnects with backoff.
+
+## Desktop app
+
+- An Electron shell (`electron/main.ts`) runs the same server in a `utilityProcess` on a free port and opens one window on it.
+- Packaging (`electron-builder.config.ts`): a universal DMG for macOS, and for Linux a `.deb` and an AppImage, each for x64 and arm64. The Release workflow builds the DMG on a macOS runner and the Linux packages on an Ubuntu runner, and attaches all of them to the tag's GitHub Release. The deb installs electron-builder's AppArmor profile, without which Ubuntu 24.04 stops Electron's sandbox from starting; the AppImage has none, and its launcher starts without the sandbox where unprivileged user namespaces are restricted.
+- Window close: on macOS the app keeps running windowless after its window closes, as Mac apps do. Linux has no Dock to reopen a closed window from, so there a close (title bar or Ctrl+W) becomes a quit: it asks "Quit PGMac Android Transfer?" even with nothing to cancel, warns when transfers in progress would be cancelled, and Cancel keeps the window open (`closeDecision` and `QuitController` in `electron/quit.ts`).
+- Logs: `main.log` in `~/Library/Logs/PGMac Android Transfer` on macOS, and in `$XDG_STATE_HOME/pgmac-android-transfer/logs` (by default `~/.local/state/pgmac-android-transfer/logs`) on Linux. **Help > Show Logs** reveals it.
 
 ## v2: Finder and network volumes
 
