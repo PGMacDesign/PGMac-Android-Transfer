@@ -52,6 +52,15 @@ describe('buildNotes', () => {
     expectOneLinePerAsset(notes, assets);
   });
 
+  it('keeps owner lines that only start like a checksum line', () => {
+    const owner =
+      'SHA-256 (Linux packages) can be checked with sha256sum.\nSHA-256 (x): not a hash';
+    const notes = buildNotes(`${owner}\n\nSHA-256 (old.dmg): ${hash('f')}\r\n`, assets);
+    expect(notes.startsWith(`${owner}\n\n`)).toBe(true);
+    expect(notes).not.toContain(hash('f'));
+    expect(buildNotes(notes, assets)).toBe(notes);
+  });
+
   it('gives the same notes when run again over its own output', () => {
     for (const existing of [
       '',

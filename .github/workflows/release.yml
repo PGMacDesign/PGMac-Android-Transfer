@@ -203,6 +203,11 @@ jobs:
 
   publish:
     needs: [mac, linux]
+    # A tag push and a dispatch for the same tag would otherwise interleave their uploads and
+    # notes edits, leaving one run's files next to the other's checksums.
+    concurrency:
+      group: release-publish-${{ github.ref }}
+      cancel-in-progress: false
     # No status function here: the implicit success() keeps a release from going out with only
     # one platform's files. A dispatch publishes only when asked, so a dry run builds both
     # platforms and stops at the artifacts.
@@ -257,7 +262,8 @@ jobs:
             echo "::error::Tag $tag doesn't match package.json version $version"
             exit 1
           fi
-          shopt -s nullglob
+          # dotglob, so a hidden file counts towards "nothing else" too.
+          shopt -s nullglob dotglob
           dmgs=(assets/*.dmg)
           debs=(assets/*.deb)
           appimages=(assets/*.AppImage)
@@ -293,6 +299,8 @@ jobs:
           else
             : > "$RUNNER_TEMP/old-notes.md"
             node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"
-            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
-            gh release upload "$tag" assets/* --clobber
+            # Files on the create command make gh upload them to a draft and publish it only
+            # once they're all attached, so a failed upload never leaves a public release
+            # listing checksums for files it doesn't have.
+            gh release create "$tag" assets/* --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
           fi

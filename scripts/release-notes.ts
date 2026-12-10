@@ -10,7 +10,8 @@ export type Asset = { name: string; sha256: string };
 
 // Notes saved from the GitHub web editor can end their lines with \r\n. Splitting on \n leaves
 // the owner's \r in place, so a line holding only \r has to count as blank.
-const CHECKSUM_LINE = /^SHA-256 \(/;
+// Only the exact line `checksumLine` writes, so owner text that merely starts the same way stays.
+const CHECKSUM_LINE = /^SHA-256 \(.+\): [0-9a-f]{64}\r?$/;
 const BLANK_LINE = /^[ \t\r]*$/;
 
 export function checksumLine({ name, sha256 }: Asset): string {

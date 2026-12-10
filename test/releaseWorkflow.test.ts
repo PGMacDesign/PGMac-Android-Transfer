@@ -441,6 +441,18 @@ describe('publish job', () => {
     expect(publish.if).toBe("github.event_name == 'push' || inputs.publish");
   });
 
+  it('runs one publish per tag at a time and never cancels one midway', () => {
+    expect((publish as { concurrency?: unknown }).concurrency).toEqual({
+      group: 'release-publish-${{ github.ref }}',
+      'cancel-in-progress': false,
+    });
+  });
+
+  it('counts hidden files towards "nothing else"', () => {
+    const gate = steps.find((step) => step.run?.includes('"${#all[@]}" -ne 5'));
+    expect(gate?.run).toContain('shopt -s nullglob dotglob');
+  });
+
   it('downloads both artifacts into one folder before the checks', () => {
     const downloads = steps.filter(uses('actions/download-artifact'));
     expect(downloads.map((step) => step.with)).toEqual([
@@ -463,8 +475,16 @@ describe('publish job', () => {
     );
     expect(run).toContain('gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"');
     expect(run).toContain(
-      'gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"',
+      'gh release create "$tag" assets/* --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"',
     );
+    // A new release is created with its files, never created first and uploaded to after.
+    const lines = run.split('\n').map((line) => line.trim());
+    const create = lines.findIndex((line) => line.startsWith('gh release create'));
+    const elseAt = lines.indexOf('else');
+    expect(
+      lines.slice(elseAt, lines.indexOf('fi')).some((l) => l.startsWith('gh release upload')),
+    ).toBe(false);
+    expect(create).toBeGreaterThan(elseAt);
     // No inline notes text and no inline checksum filtering: both belong to the helper.
     expect(run).not.toMatch(/--notes\s/);
     expect(source).not.toContain("grep -v '^SHA-256");
