@@ -153,6 +153,6 @@ describe('release-notes command', () => {
   });
 
   it('fails without both files', () => {
-    expect(() => run()).toThrow();
+    expect(() => run()).toThrow(/Usage: node scripts\/release-notes\.ts/);
   });
 });

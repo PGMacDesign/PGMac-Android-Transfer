@@ -487,7 +487,11 @@ describe('publish job', () => {
     const existing = run.split('\n').map((line) => line.trim());
     const hide = existing.indexOf('gh release edit "$tag" --draft=true');
     const upload = existing.indexOf('gh release upload "$tag" assets/* --clobber');
-    const show = existing.findIndex((line) => line.endsWith('--draft=false'));
+    const show = existing.findIndex((line) => line.endsWith('--draft=false --latest="$newest"'));
+    // Latest is read while the release is still published, before the draft edit hides it.
+    const lookup = existing.findIndex((line) => line.includes('releases/latest'));
+    expect(lookup).toBeGreaterThan(-1);
+    expect(lookup).toBeLessThan(hide);
     expect(hide).toBeGreaterThan(-1);
     expect(hide).toBeLessThan(upload);
     expect(upload).toBeLessThan(show);
