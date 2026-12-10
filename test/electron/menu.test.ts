@@ -44,6 +44,13 @@ describe('appMenuTemplate on macOS', () => {
       'Window',
       'Help',
     ]);
+    expect(build(true).map((m) => m.role)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      'window',
+      'help',
+    ]);
   });
 
   it('builds the app, Edit and Window menus from roles', () => {
