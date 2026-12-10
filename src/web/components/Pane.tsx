@@ -37,6 +37,7 @@ import { useNarrow } from '../layout.ts';
 import { offlineBannerText, offlineVolumeFor, remapPath, volumeNameFromPath } from '../volumes.ts';
 import {
   computerIcon,
+  shortcutIcon,
   computerName,
   computerSubtitle,
   fileManagerName,
@@ -612,7 +613,7 @@ export function Pane(props: PaneProps) {
     : MAC_SHORTCUTS.map((s) => ({
         label: s.label,
         path: s.rel ? joinPath(home, s.rel) : home,
-        icon: s.icon,
+        icon: shortcutIcon(platform, s.icon),
       }));
   const currentShortcut = activeShortcut(
     shortcuts.map((s) => s.path),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   adbInstall,
+  shortcutIcon,
   computerIcon,
   computerName,
   computerSubtitle,
@@ -53,5 +54,19 @@ describe('computerIcon and adbInstall', () => {
     expect(adbInstall('linux').cmd).toContain('-d ~/Android/Sdk');
     expect(adbInstall('linux').how).toContain('Ubuntu 24.04');
     expect(adbInstall('linux').how).not.toContain('Homebrew');
+  });
+});
+
+describe('shortcutIcon and adbInstall on other platforms', () => {
+  it('swaps the Mac desktop glyph off macOS only', () => {
+    expect(shortcutIcon('darwin', 'desktop_mac')).toBe('desktop_mac');
+    expect(shortcutIcon('linux', 'desktop_mac')).toBe('monitor');
+    expect(shortcutIcon('linux', 'download')).toBe('download');
+  });
+  it('gives platforms without a known package manager the download page', () => {
+    expect(adbInstall('other').cmd).toBe(
+      'https://developer.android.com/tools/releases/platform-tools',
+    );
+    expect(adbInstall('other').how).not.toMatch(/apt|Homebrew/);
   });
 });

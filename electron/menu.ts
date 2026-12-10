@@ -52,7 +52,9 @@ export function appMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions[]
   ];
   if (opts.platform !== 'darwin') {
     return [
-      { label: 'File', submenu: [{ role: 'quit' }] },
+      // Close keeps Ctrl+W, which the Window menu carried; on Linux it asks to quit like the
+      // title bar button does.
+      { label: 'File', submenu: [{ role: 'close' }, { type: 'separator' }, { role: 'quit' }] },
       edit,
       { label: 'View', submenu: view },
       {

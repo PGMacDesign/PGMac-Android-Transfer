@@ -114,7 +114,7 @@ describe('appMenuTemplate on Linux', () => {
   });
 
   it('quits from File', () => {
-    expect(roles(submenu(linux(), 'File'))).toEqual(['quit']);
+    expect(roles(submenu(linux(), 'File'))).toEqual(['close', 'quit']);
   });
 
   it('keeps the Edit and View menus as on macOS', () => {

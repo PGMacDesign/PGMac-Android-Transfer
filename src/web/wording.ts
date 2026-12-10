@@ -40,6 +40,10 @@ export const diskRootName = (platform: Platform): string =>
 export const computerIcon = (platform: Platform): string =>
   isMac(platform) ? 'laptop_mac' : 'computer';
 
+/** A local shortcut's icon, swapping Mac-branded glyphs for generic ones off macOS. */
+export const shortcutIcon = (platform: Platform, icon: string): string =>
+  isMac(platform) ? icon : icon === 'desktop_mac' ? 'monitor' : icon;
+
 /**
  * How the adb missing screen suggests installing adb. Off macOS the command downloads Google's
  * platform tools into ~/Android/Sdk, where the server already looks for adb, because older
@@ -47,6 +51,12 @@ export const computerIcon = (platform: Platform): string =>
  * x86_64 only, so arm64 machines are pointed at apt on releases new enough to pair.
  */
 export function adbInstall(platform: Platform): { how: string; cmd: string } {
+  if (platform === 'other') {
+    return {
+      how: 'Download Google’s platform tools for your system and add the folder to your PATH:',
+      cmd: 'https://developer.android.com/tools/releases/platform-tools',
+    };
+  }
   return isMac(platform)
     ? { how: 'Install it with Homebrew:', cmd: 'brew install android-platform-tools' }
     : {
