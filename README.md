@@ -19,7 +19,7 @@ It uses Android's built-in **Wireless debugging** (ADB), so nothing gets install
 
 ## Requirements
 
-- macOS, or Ubuntu 22.04 or later on x64 or arm64 (see [Linux](#linux))
+- macOS, or Ubuntu 22.04 or later on x64, or Ubuntu 24.04 or later on arm64 for WiFi (arm64 on 22.04 works over USB only; see [Linux](#linux))
 - [Node.js](https://nodejs.org) 22.18 or newer, to run from source
 - Android platform tools (`adb`): `brew install android-platform-tools` on macOS; on Linux see [adb on Linux](#adb-on-linux)
 - An Android 11+ phone on the same WiFi network as the computer, with **Developer options** enabled
@@ -169,7 +169,7 @@ The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$
 
 WiFi discovery and QR pairing need an adb built with mDNS, such as Google's platform tools, and the phone and the computer on the same network with mDNS not blocked between them. Without that, or if the phone isn't found:
 
-1. Pair with **Pair a new device > Pairing code**. With Ubuntu's `adb` the app then reports "Paired, but the phone did not show up for connecting".
+1. Pair with **Pair a new device > Pairing code** (on Ubuntu 22.04 this needs Google's platform tools, since its `adb` package can't pair). With Ubuntu 24.04's `adb` the app then reports "Paired, but the phone did not show up for connecting".
 2. Run `adb connect <IP>:<port>` with the address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port). With Google's platform tools, which aren't on your `PATH`, run `~/Android/Sdk/platform-tools/adb connect <IP>:<port>`.
 3. Click **Start Session**.
 
