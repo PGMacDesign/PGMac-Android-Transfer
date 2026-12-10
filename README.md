@@ -142,7 +142,7 @@ Download a package for your architecture from the [Releases page](https://github
 sudo apt install ./pgmac-android-transfer_<version>_<arch>.deb
 ```
 
-It appears in the app menu, and the `pgmac-android-transfer` command starts it. The package also installs an AppArmor profile, which Electron's sandbox needs on Ubuntu 24.04.
+It appears in the app menu, and the `pgmac-android-transfer` command starts it. On Ubuntu 24.04 the package also installs an AppArmor profile, which Electron's sandbox needs there; on 22.04 none is needed.
 
 **AppImage:** download `pgmac-android-transfer-<version>-<arch>.AppImage`, make it executable and run it:
 
@@ -163,9 +163,11 @@ The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$
   curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk
   ```
 
+  The app checks `PATH` first, so if an older `adb` is already installed (for example Ubuntu's package), pick `~/Android/Sdk/platform-tools/adb` under **Settings…** instead.
+
 - **Ubuntu's package:** `sudo apt install adb` works on Ubuntu 24.04 or later. The 22.04 package is too old for WiFi pairing (it predates platform tools 30), so on 22.04 use Google's platform tools. Google ships no arm64 Linux build, so arm64 computers need Ubuntu 24.04 or later and its `adb` package.
 
-WiFi discovery and QR pairing rely on adb's own mDNS discovery on Linux, so the phone and the computer must be on the same network, with mDNS not blocked between them. If the phone isn't found, use **Pair a new device > Pairing code**.
+WiFi discovery and QR pairing rely on adb's own mDNS discovery on Linux, so the phone and the computer must be on the same network, with mDNS not blocked between them. If the phone isn't found, use **Pair a new device > Pairing code**. If pairing succeeds but the phone still doesn't connect, run `adb connect <IP>:<port>` with the address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port), then click **Start Session**.
 
 ### USB
 
@@ -176,11 +178,11 @@ sudo apt install android-sdk-platform-tools-common
 sudo usermod -aG plugdev $USER
 ```
 
-Log out and back in, connect the phone, and accept the USB debugging prompt on it.
+Log out and back in. On the phone, turn on **Developer options > USB debugging**, connect the cable, and accept the USB debugging prompt.
 
 ### Closing the window
 
-On Linux, closing the window (the title bar button or Ctrl+W) asks "Quit PGMac Android Transfer?". **Quit** quits the app, and the prompt warns first when transfers in progress would be cancelled. **Cancel** keeps it open. On macOS the app keeps running after its window closes.
+On Linux, closing the window (the title bar button or Ctrl+W) asks "Quit PGMac Android Transfer?". If the app's server has already stopped (the window shows the startup error page), it quits without asking. **Quit** quits the app, and the prompt warns first when transfers in progress would be cancelled. **Cancel** keeps it open. On macOS the app keeps running after its window closes.
 
 ### Logs
 
