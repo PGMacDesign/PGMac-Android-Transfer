@@ -80,7 +80,7 @@ xcrun stapler validate <app>
 
 #### Releasing
 
-The Release workflow (`.github/workflows/release.yml`) builds the signed, notarized DMG on a macOS runner and attaches it to the tag's GitHub Release, with its SHA-256 in the release notes.
+The Release workflow (`.github/workflows/release.yml`) builds the signed, notarized DMG on a macOS runner and the Linux packages (a `.deb` and an AppImage, each for x64 and arm64) on an Ubuntu runner. Once both builds pass, it attaches all five files to the tag's GitHub Release, with one SHA-256 line per file in the release notes. Notes you write on the Release are kept; publishing the same tag again replaces only the earlier SHA-256 lines.
 
 1. Set `version` in `package.json` and merge it to `main`.
 2. Tag that commit with the same version and push the tag:
@@ -90,9 +90,9 @@ The Release workflow (`.github/workflows/release.yml`) builds the signed, notari
    git push origin v0.1.0
    ```
 
-3. Approve the run when GitHub asks for a review of the `release` environment. Until then the job hasn't started and can't read any signing secret.
+3. Approve the run when GitHub asks for a review of the `release` environment. Until then the macOS build hasn't started and can't read any signing secret. The Linux build needs no secrets and doesn't wait, but nothing is published until both have passed.
 
-Nothing else starts it, apart from **Run workflow** on the Actions tab. A manual run builds the DMG and keeps it as a workflow artifact; it publishes to the Release only when **publish** is checked and the run is started from a `v*` tag.
+Nothing else starts it, apart from **Run workflow** on the Actions tab. A manual run builds the DMG and the Linux packages and keeps them as workflow artifacts; it publishes to the Release only when **publish** is checked and the run is started from a `v*` tag.
 
 The `release` environment holds these secrets:
 

@@ -126,6 +126,22 @@ const config: Configuration = {
       { x: 410, y: 220, type: 'link', path: '/Applications' },
     ],
   },
+  // Both architectures build on one x64 runner: every production dependency is plain
+  // JavaScript, so there is nothing native to compile per architecture. The deb also installs
+  // electron-builder's AppArmor profile, without which Ubuntu 24.04 stops Electron's sandbox
+  // from starting.
+  linux: {
+    target: [
+      { target: 'deb', arch: ['x64', 'arm64'] },
+      { target: 'AppImage', arch: ['x64', 'arm64'] },
+    ],
+    category: 'Utility',
+    icon: 'build/icon.png',
+    // The product name has spaces, which make an awkward command and binary name.
+    executableName: 'pgmac-android-transfer',
+    // Debian packages require a maintainer, and package.json has no author to take one from.
+    maintainer: 'PGMacDesign <pgmacdesign@gmail.com>',
+  },
 };
 
 export default config;

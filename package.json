@@ -23,7 +23,8 @@
     "test:watch": "vitest",
     "test:emulator": "PGMAC_EMULATOR_TEST=1 vitest run test/integration",
     "make": "vite build && electron-builder --mac --config electron-builder.config.ts",
-    "make:signed": "PGMAC_SIGN=1 npm run make"
+    "make:signed": "PGMAC_SIGN=1 npm run make",
+    "make:linux": "vite build && electron-builder --linux --config electron-builder.config.ts"
   },
   "dependencies": {
     "@fastify/static": "^10.1.5",
