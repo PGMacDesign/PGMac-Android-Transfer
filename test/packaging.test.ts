@@ -286,6 +286,9 @@ describe('packaging config', () => {
     expect(config.appImage?.artifactName).toBe('${name}-${version}-${arch}.${ext}');
     expect(config.deb?.artifactName).toBeUndefined();
     expect(config.artifactName).toBeUndefined();
+    // Platform-level names would override the target names above.
+    expect(config.mac?.artifactName).toBeUndefined();
+    expect(config.linux?.artifactName).toBeUndefined();
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
       name: string;
       homepage?: string;
