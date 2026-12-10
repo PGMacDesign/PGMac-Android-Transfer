@@ -9,13 +9,22 @@ export const LOG_MAX_BYTES = 5 * 1024 * 1024;
 export type LogSource = 'main' | 'server' | 'server:err';
 
 /**
- * `~/Library/Logs/PGMac Android Transfer`. Electron names the default logs folder after
+ * On macOS, `~/Library/Logs/PGMac Android Transfer`. Electron names the default logs folder after
  * `app.name`, which comes from package.json's `name`. Renaming the app with `app.setName` would
  * fix that but also move `userData`, which Electron derives from the same name and which holds
  * the settings and window state, so only the logs folder is pointed at the display name.
+ * Elsewhere there is no ~/Library, so logs go to the XDG state folder, where Linux keeps logs.
  */
-export function appLogsDir(home: string): string {
-  return path.join(home, 'Library', 'Logs', 'PGMac Android Transfer');
+export function appLogsDir(
+  home: string,
+  platform: string = process.platform,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (platform === 'darwin') return path.join(home, 'Library', 'Logs', 'PGMac Android Transfer');
+  // The spec says a relative XDG_STATE_HOME is invalid and must be ignored.
+  const state = env.XDG_STATE_HOME;
+  const base = state && path.isAbsolute(state) ? state : path.join(home, '.local', 'state');
+  return path.join(base, 'pgmac-android-transfer', 'logs');
 }
 
 /** Splits a stream's chunks into whole lines, holding a partial line until its newline. */

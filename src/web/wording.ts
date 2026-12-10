@@ -40,13 +40,18 @@ export const diskRootName = (platform: Platform): string =>
 export const computerIcon = (platform: Platform): string =>
   isMac(platform) ? 'laptop_mac' : 'computer';
 
-/** How the adb missing screen suggests installing adb: Homebrew on macOS, apt elsewhere. */
+/**
+ * How the adb missing screen suggests installing adb. Off macOS the command downloads Google's
+ * platform tools into ~/Android/Sdk, where the server already looks for adb, because older
+ * distribution packages (Ubuntu 22.04, Debian 12) predate WiFi pairing. Google ships them for
+ * x86_64 only, so arm64 machines are pointed at apt on releases new enough to pair.
+ */
 export function adbInstall(platform: Platform): { how: string; cmd: string } {
   return isMac(platform)
     ? { how: 'Install it with Homebrew:', cmd: 'brew install android-platform-tools' }
     : {
-        how: 'Install it with your package manager, or download Google’s platform tools and add them to your PATH:',
-        cmd: 'sudo apt install adb',
+        how: 'Download Google’s platform tools to ~/Android/Sdk, where the app finds them. On an ARM computer, or to use your package manager, run sudo apt install adb on Ubuntu 24.04 or later instead:',
+        cmd: 'curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk',
       };
 }
 

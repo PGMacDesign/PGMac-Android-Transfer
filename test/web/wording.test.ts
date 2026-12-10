@@ -48,7 +48,10 @@ describe('computerIcon and adbInstall', () => {
     expect(computerIcon('darwin')).toBe('laptop_mac');
     expect(computerIcon('linux')).toBe('computer');
     expect(adbInstall('darwin').cmd).toBe('brew install android-platform-tools');
-    expect(adbInstall('linux').cmd).toBe('sudo apt install adb');
+    // The download lands where the server's adb lookup already checks (~/Android/Sdk).
+    expect(adbInstall('linux').cmd).toContain('platform-tools-latest-linux.zip');
+    expect(adbInstall('linux').cmd).toContain('-d ~/Android/Sdk');
+    expect(adbInstall('linux').how).toContain('Ubuntu 24.04');
     expect(adbInstall('linux').how).not.toContain('Homebrew');
   });
 });

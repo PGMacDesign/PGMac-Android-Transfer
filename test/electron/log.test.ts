@@ -151,7 +151,19 @@ describe('log folder', () => {
     fs.readFileSync(path.join(import.meta.dirname, '../../electron/main.ts'), 'utf8');
 
   it('is named after the app, under ~/Library/Logs', () => {
-    expect(appLogsDir('/Users/pat')).toBe('/Users/pat/Library/Logs/PGMac Android Transfer');
+    expect(appLogsDir('/Users/pat', 'darwin', {})).toBe(
+      '/Users/pat/Library/Logs/PGMac Android Transfer',
+    );
+    // Linux has no ~/Library: the XDG state folder, honouring an absolute XDG_STATE_HOME only.
+    expect(appLogsDir('/home/pat', 'linux', {})).toBe(
+      '/home/pat/.local/state/pgmac-android-transfer/logs',
+    );
+    expect(appLogsDir('/home/pat', 'linux', { XDG_STATE_HOME: '/data/state' })).toBe(
+      '/data/state/pgmac-android-transfer/logs',
+    );
+    expect(appLogsDir('/home/pat', 'linux', { XDG_STATE_HOME: 'relative' })).toBe(
+      '/home/pat/.local/state/pgmac-android-transfer/logs',
+    );
   });
 
   it('is set before the log first reads it', () => {
