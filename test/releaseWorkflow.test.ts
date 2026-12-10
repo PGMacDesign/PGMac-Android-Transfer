@@ -483,17 +483,11 @@ describe('publish job', () => {
     expect(run).toContain(
       'gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false',
     );
-    // An existing release is hidden while its files are replaced and published at the end.
+    // An existing release gets its files first and its notes, published, last.
     const existing = run.split('\n').map((line) => line.trim());
-    const hide = existing.indexOf('gh release edit "$tag" --draft=true');
     const upload = existing.indexOf('gh release upload "$tag" assets/* --clobber');
-    const show = existing.findIndex((line) => line.endsWith('--draft=false --latest="$newest"'));
-    // Latest is read while the release is still published, before the draft edit hides it.
-    const lookup = existing.findIndex((line) => line.includes('releases/latest'));
-    expect(lookup).toBeGreaterThan(-1);
-    expect(lookup).toBeLessThan(hide);
-    expect(hide).toBeGreaterThan(-1);
-    expect(hide).toBeLessThan(upload);
+    const show = existing.findIndex((line) => line.endsWith('--draft=false'));
+    expect(upload).toBeGreaterThan(-1);
     expect(upload).toBeLessThan(show);
     expect(run).toContain(
       'gh release create "$tag" assets/* --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"',

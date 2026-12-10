@@ -296,21 +296,12 @@ jobs:
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release view "$tag" --json body -q .body > "$RUNNER_TEMP/old-notes.md"
             node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"
-            # --clobber deletes each old file before uploading its replacement, so the release
-            # is hidden as a draft while that happens: a failed upload leaves a draft, not a
-            # public release missing a file. The last edit publishes it, which also publishes a
-            # draft someone prepared for this tag.
-            # Publishing a draft counts as a new release, which GitHub would mark Latest even
-            # when a newer one exists, so Latest moves only if this tag is the newest. Read before
-            # the draft edit below hides this release from the lookup.
-            latest="$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name 2> /dev/null || true)"
-            newest=true
-            if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" != "$tag" ]; then
-              newest=false
-            fi
-            gh release edit "$tag" --draft=true
+            # Re-publishing is a recovery path: --clobber replaces files in place, and if an
+            # upload fails the run goes red and running it again repairs the release.
+            # --draft=false publishes a draft someone prepared for this tag; on a published
+            # release it changes nothing.
             gh release upload "$tag" assets/* --clobber
-            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest="$newest"
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
           else
             : > "$RUNNER_TEMP/old-notes.md"
             node scripts/release-notes.ts "$RUNNER_TEMP/old-notes.md" "$RUNNER_TEMP/checksums.txt" > "$RUNNER_TEMP/notes.md"
