@@ -49,7 +49,8 @@ export const shortcutIcon = (platform: Platform, icon: string): string =>
  * How the adb missing screen suggests installing adb. Off macOS the command downloads Google's
  * platform tools into ~/Android/Sdk, where the server already looks for adb, because older
  * distribution packages (Ubuntu 22.04, Debian 12) predate WiFi pairing. Google ships them for
- * x86_64 only, so arm64 machines are pointed at apt on releases new enough to pair.
+ * x86_64 only, so arm64 machines are pointed at apt on releases new enough to pair. Debian and
+ * Ubuntu build that adb without mDNS, which rules out QR pairing and discovery with it.
  */
 export function adbInstall(platform: Platform): { how: string; cmd: string } {
   if (platform === 'other') {
@@ -61,7 +62,7 @@ export function adbInstall(platform: Platform): { how: string; cmd: string } {
   return isMac(platform)
     ? { how: 'Install it with Homebrew:', cmd: 'brew install android-platform-tools' }
     : {
-        how: 'Download Google’s platform tools to ~/Android/Sdk, where the app finds them. On an ARM computer, or to use your package manager, run sudo apt install adb on Ubuntu 24.04 or later instead:',
+        how: 'Download Google’s platform tools to ~/Android/Sdk, where the app finds them. On an ARM computer, use sudo apt install adb on Ubuntu 24.04 or later instead; it can’t pair by QR code, so pair with a code and connect as the README describes:',
         cmd: 'curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk',
       };
 }
