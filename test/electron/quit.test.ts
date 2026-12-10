@@ -18,6 +18,7 @@ import {
 function harness(opts: { running?: boolean; noServer?: boolean } = {}) {
   let running = opts.running ?? true;
   const posted: string[] = [];
+  let lastCountId = 0;
   const kill = vi.fn(() => {
     running = false;
   });
@@ -38,7 +39,10 @@ function harness(opts: { running?: boolean; noServer?: boolean } = {}) {
         ? null
         : {
             running: () => running,
-            post: (m) => void posted.push(m.type),
+            post: (m) => {
+              if (m.type === 'countActive') lastCountId = m.id;
+              posted.push(m.type);
+            },
             kill,
           },
     confirm,
@@ -59,7 +63,16 @@ function harness(opts: { running?: boolean; noServer?: boolean } = {}) {
       running = false;
       controller.onServerExit();
     },
-    reply: (m: unknown) => controller.onServerMessage(m),
+    /** The server's reply; a count reply without an id answers the latest count request. */
+    reply: (m: unknown) => {
+      const r = m as { type?: unknown; id?: unknown } | null;
+      if (r && typeof r === 'object' && r.type === 'activeCount' && r.id === undefined) {
+        controller.onServerMessage({ ...r, id: lastCountId });
+      } else {
+        controller.onServerMessage(m);
+      }
+    },
+    countId: () => lastCountId,
   };
 }
 
@@ -345,6 +358,40 @@ describe('QuitController', () => {
     expect(h.controller.shuttingDown).toBe(false);
     expect(h.posted).toEqual(['countActive']);
     expect(h.quit).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late count reply from an abandoned close once Ctrl+Q starts a new count', async () => {
+    const h = harness();
+    h.controller.requestClose();
+    const firstId = h.countId();
+    await vi.advanceTimersByTimeAsync(COUNT_TIMEOUT_MS);
+    expect(h.confirm).toHaveBeenLastCalledWith(0, expect.anything());
+    h.answer(false);
+    await settle();
+    expect(h.controller.allowQuit()).toBe(false);
+    expect(h.countId()).not.toBe(firstId);
+    // The first request's zero arrives now; taking it would shut down without asking.
+    h.reply({ type: 'activeCount', id: firstId, count: 0 });
+    await settle();
+    expect(h.posted).toEqual(['countActive', 'countActive']);
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+    h.reply({ type: 'activeCount', id: h.countId(), count: 2 });
+    await settle();
+    expect(h.confirm).toHaveBeenLastCalledWith(2, expect.anything());
+    expect(h.posted).toEqual(['countActive', 'countActive']);
+    expect(h.controller.shuttingDown).toBe(false);
+  });
+
+  it('ignores a count reply with no id or a wrong id', async () => {
+    const h = harness();
+    h.controller.allowQuit();
+    h.controller.onServerMessage({ type: 'activeCount', count: 0 });
+    h.controller.onServerMessage({ type: 'activeCount', id: h.countId() + 1, count: 0 });
+    await settle();
+    expect(h.posted).toEqual(['countActive']);
+    expect(h.controller.shuttingDown).toBe(false);
+    h.reply({ type: 'activeCount', id: h.countId(), count: 0 });
+    expect(h.posted).toEqual(['countActive', 'shutdown']);
   });
 
   it('ignores messages that are not quit replies', () => {

@@ -99,6 +99,9 @@ export class QuitController {
   // Set for a sequence started by a window close: closing a window is easy to do by accident,
   // so that quit always asks, even with nothing to cancel.
   private closing = false;
+  // Id of the count request now being waited on. A count that timed out is abandoned, and its
+  // reply may still arrive during a later count; only the current id's reply is an answer.
+  private countId = 0;
   private readonly deps: QuitControllerDeps;
 
   constructor(deps: QuitControllerDeps) {
@@ -150,7 +153,7 @@ export class QuitController {
     const m = message as Partial<QuitReply> | null;
     if (typeof m !== 'object' || m === null) return;
     if (m.type === 'activeCount') {
-      if (this.state !== 'counting') return;
+      if (this.state !== 'counting' || m.id !== this.countId) return;
       this.clearCountTimer();
       const count = typeof m.count === 'number' && m.count > 0 ? m.count : 0;
       if (count === 0) this.nothingActive();
@@ -177,7 +180,7 @@ export class QuitController {
       // ahead, the shutdown timeline below still bounds how long it gets.
       if (this.state === 'counting') this.nothingActive();
     }, COUNT_TIMEOUT_MS);
-    server.post({ type: 'countActive' });
+    server.post({ type: 'countActive', id: ++this.countId });
   }
 
   private nothingActive(): void {
