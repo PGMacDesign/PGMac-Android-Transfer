@@ -11,6 +11,7 @@ import type {
   ApiError,
   FileEntry,
   OfflineVolume,
+  Platform,
   SessionSnapshot,
   Side,
   StorageInfo,
@@ -34,6 +35,14 @@ import {
 import { Icon, MenuList, Spinner, useNow, type MenuEntry } from './ui.tsx';
 import { useNarrow } from '../layout.ts';
 import { offlineBannerText, offlineVolumeFor, remapPath, volumeNameFromPath } from '../volumes.ts';
+import {
+  computerName,
+  computerSubtitle,
+  fileManagerName,
+  shortcutHint,
+  thisComputer,
+  thisComputerTitle,
+} from '../wording.ts';
 
 export interface OverInfo {
   side: Side;
@@ -49,6 +58,8 @@ export interface PaneProps {
   onActivate: () => void;
   session: SessionSnapshot;
   home: string;
+  /** The server's platform, for Mac/computer, Finder/Files and ⌘/Ctrl wording. */
+  platform: Platform;
   macStorage: StorageInfo | null;
   /** Bumped by the server's fsChanged events, keyed by folder. */
   fsVersions: Record<string, number>;
@@ -130,7 +141,7 @@ function useListing(
 const TRANSPORT_LABEL = { wifi: 'WiFi', usb: 'USB', emulator: 'Emulator' } as const;
 
 export function Pane(props: PaneProps) {
-  const { side, session, home, drag, over } = props;
+  const { side, session, home, drag, over, platform } = props;
   const isA = side === 'android';
   const st = session.state;
   const live = !isA || st === 'connected' || st === 'reconnecting' || st === 'lost';
@@ -495,7 +506,7 @@ export function Pane(props: PaneProps) {
   let dropLabel: string | null = null;
   const target = myOver ? (myOver.folder ?? folderLabel(side, path, home)) : '';
   if (myOver?.finder) {
-    dropLabel = myOver.ok ? `Copy from Finder to ${target}` : notReady;
+    dropLabel = myOver.ok ? `Copy from ${fileManagerName(platform)} to ${target}` : notReady;
   } else if (myOver && drag) {
     if (myOver.ok) {
       const n = drag.names.length;
@@ -511,13 +522,19 @@ export function Pane(props: PaneProps) {
     const n = selected.length;
     const one = n === 1 ? byName.get(selected[0]!) : undefined;
     if (ctx.onRow) {
-      if (one?.isDir) ctxItems.push({ id: 'open', label: 'Open', icon: 'folder_open', kbd: '⌘↓' });
+      if (one?.isDir)
+        ctxItems.push({
+          id: 'open',
+          label: 'Open',
+          icon: 'folder_open',
+          kbd: shortcutHint(platform, '↓'),
+        });
       ctxItems.push(
         {
           id: 'send',
-          label: isA ? 'Send to Mac' : 'Send to phone',
+          label: isA ? `Send to ${computerName(platform)}` : 'Send to phone',
           icon: isA ? 'arrow_forward' : 'arrow_back',
-          kbd: isA ? '⌘→' : '⌘←',
+          kbd: shortcutHint(platform, isA ? '→' : '←'),
           disabled: !connected,
         },
         {
@@ -546,7 +563,7 @@ export function Pane(props: PaneProps) {
               id: 'delete',
               label: n > 1 ? `Delete ${n} items…` : 'Delete…',
               icon: 'delete',
-              kbd: '⌘⌫',
+              kbd: shortcutHint(platform, '⌫'),
               danger: true,
               disabled: !canModify,
             }
@@ -554,7 +571,7 @@ export function Pane(props: PaneProps) {
               id: 'delete',
               label: n > 1 ? `Move ${n} items to Trash` : 'Move to Trash',
               icon: 'delete',
-              kbd: '⌘⌫',
+              kbd: shortcutHint(platform, '⌫'),
             },
       );
     } else {
@@ -607,7 +624,7 @@ export function Pane(props: PaneProps) {
   return (
     <section
       className={`pane ${side}${props.active ? ' active' : ''}`}
-      aria-label={isA ? 'Android device' : 'This Mac'}
+      aria-label={isA ? 'Android device' : thisComputerTitle(platform)}
       onDragOver={paneDragOver}
       onDragLeave={paneDragLeave}
       onDrop={(e) => drop(e, null)}
@@ -657,14 +674,14 @@ export function Pane(props: PaneProps) {
           </div>
           <div className="pane-title">
             <div className="t">
-              {isA ? (live && device ? device.model : 'Android') : 'This Mac'}
+              {isA ? (live && device ? device.model : 'Android') : thisComputerTitle(platform)}
             </div>
             <div className="s">
               {isA
                 ? live && device
                   ? `${device.androidVersion} · ${TRANSPORT_LABEL[device.transport]}`
                   : 'No device connected'
-                : `macOS · ${home}`}
+                : computerSubtitle(platform, home)}
             </div>
           </div>
           {battery ? (
@@ -711,8 +728,8 @@ export function Pane(props: PaneProps) {
               </div>
               <h2>No device connected</h2>
               <p>
-                Turn on Wireless debugging on your phone, make sure it’s on the same WiFi as this
-                Mac, then start a session.
+                Turn on Wireless debugging on your phone, make sure it’s on the same WiFi as{' '}
+                {thisComputer(platform)}, then start a session.
               </p>
               <button
                 className="btn primary"
@@ -736,7 +753,7 @@ export function Pane(props: PaneProps) {
             <div
               className="toolbar"
               role="toolbar"
-              aria-label={isA ? 'Android toolbar' : 'Mac toolbar'}
+              aria-label={isA ? 'Android toolbar' : `${computerName(platform)} toolbar`}
             >
               <button
                 className="icon-btn"
@@ -750,7 +767,7 @@ export function Pane(props: PaneProps) {
               <button
                 className="icon-btn"
                 aria-label="Enclosing folder"
-                title="Enclosing folder (⌘↑)"
+                title={`Enclosing folder (${shortcutHint(platform, '↑')})`}
                 onClick={goUp}
                 disabled={isAtRoot(side, path)}
               >
@@ -821,17 +838,23 @@ export function Pane(props: PaneProps) {
                 className={`send-btn${isA ? '' : ' rev'}`}
                 onClick={send}
                 disabled={!selected.length || !connected}
-                title={isA ? 'Send selection to Mac (⌘→)' : 'Send selection to phone (⌘←)'}
+                title={
+                  isA
+                    ? `Send selection to ${computerName(platform)} (${shortcutHint(platform, '→')})`
+                    : `Send selection to phone (${shortcutHint(platform, '←')})`
+                }
               >
-                <span className="long">{isA ? 'Send to Mac' : 'Send to phone'}</span>
-                <span className="short">{isA ? 'To Mac' : 'To phone'}</span>
+                <span className="long">
+                  {isA ? `Send to ${computerName(platform)}` : 'Send to phone'}
+                </span>
+                <span className="short">{isA ? `To ${computerName(platform)}` : 'To phone'}</span>
                 <Icon name={isA ? 'arrow_forward' : 'arrow_back'} />
               </button>
             </div>
 
             <div className="pane-main">
               <nav className="shortcuts" aria-label="Shortcuts">
-                <div className="title">{isA ? 'On the phone' : 'On this Mac'}</div>
+                <div className="title">{isA ? 'On the phone' : `On ${thisComputer(platform)}`}</div>
                 {shortcuts.map((s) => (
                   <button
                     key={s.path}
@@ -879,7 +902,9 @@ export function Pane(props: PaneProps) {
                   className="list"
                   role="grid"
                   aria-multiselectable="true"
-                  aria-label={isA ? 'Files on Android device' : 'Files on this Mac'}
+                  aria-label={
+                    isA ? 'Files on Android device' : `Files on ${thisComputer(platform)}`
+                  }
                   tabIndex={0}
                   onKeyDown={onKey}
                   onFocus={props.onActivate}

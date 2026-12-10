@@ -7,14 +7,21 @@ export const SHOW_LOGS_LABEL = 'Show Logs';
 
 export interface MenuOptions {
   appName: string;
+  /** `process.platform`. Only macOS gets the application menu and the Window menu. */
+  platform: string;
   /** Developer tools are for development runs only, not the shipped app. */
   isPackaged: boolean;
   openExternal: (url: string) => void;
-  /** Reveals the app's log file in Finder. */
+  /** Reveals the app's log file in the file manager. */
   showLogs: () => void;
 }
 
-/** The macOS application menu, built from roles so the system supplies labels and shortcuts. */
+/**
+ * The menu bar, built from roles so the system supplies labels and shortcuts. macOS gets the
+ * application menu and a Window menu. Elsewhere Electron draws the menu inside the window and
+ * the Mac-only roles (hide, hideOthers, unhide, front) do nothing, so the template follows the
+ * Linux layout instead: File > Quit, and About under Help.
+ */
 export function appMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions[] = [{ role: 'reload' }];
   if (!opts.isPackaged) view.push({ role: 'toggleDevTools' });
@@ -26,6 +33,35 @@ export function appMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions[]
     { type: 'separator' },
     { role: 'togglefullscreen' },
   );
+  const edit: MenuItemConstructorOptions = {
+    label: 'Edit',
+    submenu: [
+      { role: 'undo' },
+      { role: 'redo' },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { role: 'selectAll' },
+    ],
+  };
+  const helpItems: MenuItemConstructorOptions[] = [
+    { label: HELP_LABEL, click: () => opts.openExternal(HELP_URL) },
+    { type: 'separator' },
+    { label: SHOW_LOGS_LABEL, click: () => opts.showLogs() },
+  ];
+  if (opts.platform !== 'darwin') {
+    return [
+      { label: 'File', submenu: [{ role: 'quit' }] },
+      edit,
+      { label: 'View', submenu: view },
+      {
+        label: 'Help',
+        role: 'help',
+        submenu: [...helpItems, { type: 'separator' }, { role: 'about' }],
+      },
+    ];
+  }
   return [
     {
       label: opts.appName,
@@ -39,18 +75,7 @@ export function appMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions[]
         { role: 'quit' },
       ],
     },
-    {
-      label: 'Edit',
-      submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
-        { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'selectAll' },
-      ],
-    },
+    edit,
     { label: 'View', submenu: view },
     {
       label: 'Window',
@@ -66,11 +91,7 @@ export function appMenuTemplate(opts: MenuOptions): MenuItemConstructorOptions[]
     {
       label: 'Help',
       role: 'help',
-      submenu: [
-        { label: HELP_LABEL, click: () => opts.openExternal(HELP_URL) },
-        { type: 'separator' },
-        { label: SHOW_LOGS_LABEL, click: () => opts.showLogs() },
-      ],
+      submenu: helpItems,
     },
   ];
 }

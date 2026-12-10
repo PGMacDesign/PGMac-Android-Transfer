@@ -310,6 +310,7 @@ app
       Menu.buildFromTemplate(
         appMenuTemplate({
           appName: app.name,
+          platform: process.platform,
           isPackaged: app.isPackaged,
           openExternal: (url) => void shell.openExternal(url),
           showLogs: () => {

@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computerName,
+  computerSubtitle,
+  fileManagerName,
+  shortcutHint,
+  thisComputer,
+  thisComputerTitle,
+  trashRestoreHint,
+} from '../../src/web/wording.ts';
+
+describe('platform wording', () => {
+  it('keeps the macOS wording', () => {
+    expect(computerName('darwin')).toBe('Mac');
+    expect(thisComputerTitle('darwin')).toBe('This Mac');
+    expect(thisComputer('darwin')).toBe('this Mac');
+    expect(fileManagerName('darwin')).toBe('Finder');
+    expect(shortcutHint('darwin', '→')).toBe('⌘→');
+    expect(shortcutHint('darwin', '⌫')).toBe('⌘⌫');
+    expect(trashRestoreHint('darwin')).toBe('You can restore them from the Trash in Finder.');
+    expect(computerSubtitle('darwin', '/Users/x')).toBe('macOS · /Users/x');
+  });
+
+  it('names the computer, Files and Ctrl on Linux', () => {
+    expect(computerName('linux')).toBe('Computer');
+    expect(thisComputerTitle('linux')).toBe('This Computer');
+    expect(thisComputer('linux')).toBe('this computer');
+    expect(fileManagerName('linux')).toBe('Files');
+    expect(shortcutHint('linux', '→')).toBe('Ctrl+→');
+    expect(shortcutHint('linux', '↑')).toBe('Ctrl+↑');
+    expect(trashRestoreHint('linux')).toBe('You can restore them from the Trash.');
+    expect(computerSubtitle('linux', '/home/x')).toBe('Linux · /home/x');
+  });
+
+  it('uses the generic wording on other platforms, without guessing an OS name', () => {
+    expect(thisComputerTitle('other')).toBe('This Computer');
+    expect(fileManagerName('other')).toBe('Files');
+    expect(shortcutHint('other', '←')).toBe('Ctrl+←');
+    expect(trashRestoreHint('other')).toBe('You can restore them from the Trash.');
+    expect(computerSubtitle('other', 'C:\\Users\\x')).toBe('C:\\Users\\x');
+  });
+});

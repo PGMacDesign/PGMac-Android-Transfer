@@ -1,9 +1,17 @@
 import { useState } from 'react';
+import type { Platform } from '../../shared/protocol.ts';
+import { thisComputer } from '../wording.ts';
 import { Icon, Spinner } from './ui.tsx';
 
 const CMD = 'brew install android-platform-tools';
 
-export function AdbMissing({ onCheck }: { onCheck: () => Promise<void> }) {
+export function AdbMissing({
+  platform,
+  onCheck,
+}: {
+  platform: Platform;
+  onCheck: () => Promise<void>;
+}) {
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
   return (
@@ -15,7 +23,8 @@ export function AdbMissing({ onCheck }: { onCheck: () => Promise<void> }) {
         <h1>Android platform tools are required</h1>
         <p>
           PGMac Transfer talks to your phone through adb, which ships with Android’s platform tools.
-          It isn’t installed on this Mac, or isn’t on your PATH. Install it with Homebrew:
+          It isn’t installed on {thisComputer(platform)}, or isn’t on your PATH. Install it with
+          Homebrew:
         </p>
         <div className="codeline">
           <span className="muted">$</span>

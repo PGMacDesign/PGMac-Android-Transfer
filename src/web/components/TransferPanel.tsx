@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import type { Job, SessionState } from '../../shared/protocol.ts';
+import type { Job, Platform, SessionState } from '../../shared/protocol.ts';
 import { MAX_CONCURRENT_LIMIT } from '../../shared/protocol.ts';
 import { fmtBytes, fmtEta, fmtSpeed, iconFor, plural } from '../format.ts';
 import { canRetry, jobDetail, routeLabel, sourceTitle, waitingLabel } from '../jobs.ts';
 import { baseName } from '../paths.ts';
+import { fileManagerName, shortcutHint } from '../wording.ts';
 import { Icon, Spinner } from './ui.tsx';
 
 export interface TransferPanelProps {
   jobs: Job[];
   sessionState: SessionState;
+  /** The server's platform, for Finder/Files and ⌘/Ctrl wording. */
+  platform: Platform;
   maxConcurrent: number;
   onSetParallel: (n: number) => void;
   onCancel: (id: string) => void;
@@ -23,7 +26,7 @@ export const waitsForDevice = (j: Job, sessionState: SessionState): boolean =>
 const isTerminal = (j: Job): boolean =>
   j.status === 'done' || j.status === 'failed' || j.status === 'cancelled';
 
-export function summarize(jobs: Job[], sessionState: SessionState) {
+export function summarize(jobs: Job[], sessionState: SessionState, platform: Platform) {
   const reconnecting = sessionState === 'reconnecting';
   let running = 0;
   let preparing = 0;
@@ -50,7 +53,7 @@ export function summarize(jobs: Job[], sessionState: SessionState) {
   if (!jobs.length) text = 'No transfers';
   else if (running || queued || preparing) {
     const counts = `${running} active, ${queued} queued`;
-    text = `${preparing ? `${preparing} reading from Finder, ` : ''}${counts} · ${fmtBytes(done)} of ${fmtBytes(total)}`;
+    text = `${preparing ? `${preparing} reading from ${fileManagerName(platform)}, ` : ''}${counts} · ${fmtBytes(done)} of ${fmtBytes(total)}`;
   } else if (waiting) text = `${fmtBytes(done)} of ${fmtBytes(total)}`;
   else text = 'All transfers finished';
   return {
@@ -73,6 +76,11 @@ const RANK: Record<Job['status'], number> = {
   cancelled: 3,
 };
 
+/** The empty transfer list's hint, naming the platform's file manager and shortcuts. */
+export const emptyHint = (platform: Platform): string =>
+  `No transfers yet. Drag files between the panes or in from ${fileManagerName(platform)}, or ` +
+  `select them and press ${shortcutHint(platform, '→')} / ${shortcutHint(platform, '←')}.`;
+
 /** Active work first (in queue order), then failures, then finished jobs newest first. */
 export function orderJobs(jobs: Job[]): Job[] {
   return [...jobs].sort((a, b) => {
@@ -84,10 +92,10 @@ export function orderJobs(jobs: Job[]): Job[] {
 }
 
 export function TransferPanel(props: TransferPanelProps) {
-  const { jobs, sessionState } = props;
+  const { jobs, sessionState, platform } = props;
   const [open, setOpen] = useState(() => window.innerHeight >= 700);
   const [draft, setDraft] = useState<number | null>(null);
-  const sum = summarize(jobs, sessionState);
+  const sum = summarize(jobs, sessionState, platform);
   const parallel = draft ?? props.maxConcurrent;
   const hasTerminal = jobs.some(isTerminal);
 
@@ -143,17 +151,13 @@ export function TransferPanel(props: TransferPanelProps) {
               job={j}
               waiting={waitsForDevice(j, sessionState)}
               waitText={waitingLabel(j, sessionState)}
-              detail={jobDetail(j, sessionState)}
+              detail={jobDetail(j, sessionState, platform)}
+              platform={platform}
               onCancel={props.onCancel}
               onRetry={props.onRetry}
             />
           ))}
-          {!jobs.length ? (
-            <div className="tp-empty">
-              No transfers yet. Drag files between the panes or in from Finder, or select them and
-              press ⌘→ / ⌘←.
-            </div>
-          ) : null}
+          {!jobs.length ? <div className="tp-empty">{emptyHint(platform)}</div> : null}
         </div>
       ) : null}
     </div>
@@ -165,6 +169,7 @@ function JobRow({
   waiting,
   waitText,
   detail,
+  platform,
   onCancel,
   onRetry,
 }: {
@@ -174,12 +179,13 @@ function JobRow({
   /** Why a queued job isn't starting (device or an offline network volume), if it isn't. */
   waitText: string | null;
   detail: string;
+  platform: Platform;
   onCancel: (id: string) => void;
   onRetry: (id: string) => void;
 }) {
   const pull = j.direction === 'pull';
   const copy = j.direction === 'copy';
-  const route = routeLabel(j);
+  const route = routeLabel(j, platform);
   const uploading = j.status === 'uploading';
   const pct = j.totalBytes
     ? Math.min(1, j.transferredBytes / j.totalBytes)
@@ -206,7 +212,7 @@ function JobRow({
             fill={j.isDir}
             className={j.isDir ? 'folder-icon' : ''}
           />
-          <span className="n" title={sourceTitle(j)}>
+          <span className="n" title={sourceTitle(j, platform)}>
             {name}
           </span>
           {j.isDir ? <span className="items">{plural(j.itemCount, 'item')}</span> : null}
