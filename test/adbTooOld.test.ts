@@ -39,11 +39,13 @@ describe('the too-old message', () => {
     expect(x64).toContain('~/Android/Sdk/platform-tools/adb');
     // The app picks that adb up by itself after a restart, unless a chosen path outranks it.
     expect(x64).toContain('quit and reopen the app');
-    expect(x64).toContain('choose ~/Android/Sdk/platform-tools/adb under Settings');
+    expect(x64).toContain('choose that adb under Settings');
+    expect(x64).toContain('realpath ~/Android/Sdk/platform-tools/adb');
     // Google has no arm64 Linux build, so arm64 is pointed at a newer distribution package.
     const arm = adbTooOldError('linux', 'arm64');
     expect(arm).not.toContain('Platform Tools for Linux');
     expect(arm).toContain('sudo apt install adb');
+    expect(arm).toContain('pair with a code');
     expect(adbTooOldError('darwin')).toContain('brew upgrade android-platform-tools');
     expect(adbTooOldError('darwin')).toContain('choose that adb under Settings');
   });

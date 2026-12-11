@@ -196,10 +196,10 @@ export function adbTooOldError(
     platform === 'darwin'
       ? `Update it with \`brew upgrade android-platform-tools\` (or \`brew install android-platform-tools\`), ${choose}`
       : platform === 'linux' && arch === 'x64'
-        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old) and unzip it into ~/Android/Sdk, so its adb is ~/Android/Sdk/platform-tools/adb. The app uses that adb ahead of one on your PATH: quit and reopen the app, then try again. If this message comes back, choose ~/Android/Sdk/platform-tools/adb under Settings…."
+        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (distribution adb packages are often this old) and unzip it into ~/Android/Sdk, so its adb is ~/Android/Sdk/platform-tools/adb. The app uses that adb ahead of one on your PATH: quit and reopen the app, then try again. If this message comes back, choose that adb under Settings… (in a browser, paste the full path that `realpath ~/Android/Sdk/platform-tools/adb` prints)."
         : platform === 'linux'
           ? // Google ships no arm64 Linux build: a newer distribution package is the way.
-            `Install a newer adb from your distribution (Ubuntu 24.04 or later: sudo apt install adb), ${choose}`
+            `Install a newer adb from your distribution (Ubuntu 24.04 or later: sudo apt install adb). It can't pair by QR code, so pair with a code, then connect with adb connect as the README describes. If the app still uses the old adb, ${choose}`
           : `Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools, ${choose}`;
   return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${fix}`;
 }
