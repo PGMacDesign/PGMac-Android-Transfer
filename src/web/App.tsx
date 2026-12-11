@@ -197,7 +197,8 @@ function Workspace() {
   const closeModal = () => {
     if (modal?.kind === 'searching') startToken.current++;
     if (modal?.kind === 'conflict') pendingDrops.current.delete(modal.state.batchId);
-    if (modal?.kind === 'pair' && pairing && pairing.status !== 'success')
+    // Also while nothing shows yet: a start still checking adb would otherwise carry on.
+    if (modal?.kind === 'pair' && pairing?.status !== 'success')
       api.pairCancel().catch(() => undefined);
     if (modal?.kind === 'confirm' && modal.busy) return;
     setModal(null);
@@ -207,7 +208,7 @@ function Workspace() {
     if (modal?.kind !== 'pair' || modal.tab === tab) return;
     setModal({ kind: 'pair', tab });
     if (tab === 'code') {
-      if (pairing?.mode === 'qr' && pairing.status === 'waiting')
+      if (!pairing || (pairing.mode === 'qr' && pairing.status === 'waiting'))
         api.pairCancel().catch(() => undefined);
     } else if (!(pairing?.mode === 'qr' && pairing.status === 'waiting')) {
       startQr();

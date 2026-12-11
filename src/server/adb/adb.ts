@@ -9,6 +9,7 @@ import {
   parseBattery,
   parseConnectOutcome,
   parseDevices,
+  ADB_TOO_OLD_ERROR,
   noPairCommand,
   parseMdnsServices,
   parsePairResult,
@@ -293,10 +294,22 @@ export class Adb {
    * time rather than remembered: the user can replace adb at the same path. Running `adb pair`
    * with no arguments only prints usage, or "unknown command" on an old adb.
    */
-  async supportsPair(): Promise<boolean> {
-    if (!this.bin) return true;
-    const r = await this.exec(['pair'], { timeoutMs: 5000 }).catch(() => null);
-    return !r || !noPairCommand(`${r.stdout}\n${r.stderr}`);
+  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.bin) return { ok: true };
+    // Bounded on its own too: a wrapper's child can hold adb's output open past the kill.
+    const deadline = new Promise<'late'>((resolve) =>
+      setTimeout(() => resolve('late'), 6000).unref(),
+    );
+    const r = await Promise.race([
+      this.exec(['pair'], { timeoutMs: 5000 }).catch((e: Error) => e),
+      deadline,
+    ]);
+    // Unknown, not refused: pairing itself will report what's wrong.
+    if (r === 'late' || (!(r instanceof Error) && r.timedOut)) return { ok: true };
+    if (r instanceof Error) return { ok: false, error: r.message };
+    return noPairCommand(`${r.stdout}\n${r.stderr}`)
+      ? { ok: false, error: ADB_TOO_OLD_ERROR }
+      : { ok: true };
   }
 
   /** Retries on Linux after "No route to host" while `stillWanted` holds (see `retryOnNoRoute`). */

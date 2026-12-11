@@ -231,9 +231,16 @@ function QrPane({ pairing, onRetry }: { pairing: PairingSnapshot | null; onRetry
         ) : null}
       </div>
       <div className="steps">
-        <Step n={1}>On your phone, open Settings › Developer options › Wireless debugging.</Step>
-        <Step n={2}>Tap Pair device with QR code.</Step>
-        <Step n={3}>Scan this code with the scanner that opens (not the Camera app).</Step>
+        {/* No scanning steps when there was never a code to scan. */}
+        {failed && !pairing?.qrSvg ? null : (
+          <>
+            <Step n={1}>
+              On your phone, open Settings › Developer options › Wireless debugging.
+            </Step>
+            <Step n={2}>Tap Pair device with QR code.</Step>
+            <Step n={3}>Scan this code with the scanner that opens (not the Camera app).</Step>
+          </>
+        )}
         <div className="spacer" />
         {waiting && pairing ? (
           <div className="pair-status">

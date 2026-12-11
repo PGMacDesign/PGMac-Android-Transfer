@@ -185,7 +185,9 @@ export const ADB_BLOCKED_ERROR =
 export const ADB_TOO_OLD_ERROR =
   'This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. Install the latest platform tools, choose that adb under Settings…, then try again.';
 
-export const noPairCommand = (out: string): boolean => /unknown command\s+pair\b/i.test(out);
+/** adb's "unknown command pair", allowing the quoting and colons wrappers add. */
+export const noPairCommand = (out: string): boolean =>
+  /unknown command[\s:'"`]+pair(?![\w-])/i.test(out);
 
 const NO_ROUTE = /no route to host/i;
 

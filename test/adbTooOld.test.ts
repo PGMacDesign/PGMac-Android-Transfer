@@ -9,41 +9,76 @@ import { recordingHub } from './helpers.ts';
 const OLD = 'adb: unknown command pair';
 const NEW = 'adb: usage: adb pair [--qr | HOST[:PORT] [PAIRING_CODE]]';
 
-/** An Adb whose every command prints `out` and exits 1, as `adb pair` with no arguments does. */
-function adbPrinting(out: string, bin: string | null = '/fake/adb') {
+/** An Adb whose commands answer through `run`, as `adb pair` with no arguments would. */
+function adbWith(run: (a: string[]) => Promise<ExecResult>, bin: string | null = '/fake/adb') {
   const adb = new Adb(bin);
   const calls: string[][] = [];
-  (adb as unknown as { run: (a: string[]) => Promise<ExecResult> }).run = async (a) => {
+  (adb as unknown as { run: (a: string[]) => Promise<ExecResult> }).run = (a) => {
     calls.push(a);
-    return { code: 1, stdout: '', stderr: out, timedOut: false };
+    return run(a);
   };
   return { adb, calls };
 }
+const printing = (out: string) => async (): Promise<ExecResult> => ({
+  code: 1,
+  stdout: '',
+  stderr: out,
+  timedOut: false,
+});
 
 describe('an adb without the pair command', () => {
-  it('is recognised from what it prints', () => {
-    expect(noPairCommand(OLD)).toBe(true);
-    expect(noPairCommand(NEW)).toBe(false);
-    expect(noPairCommand('adb: unknown command pairing-thing')).toBe(false);
+  it('is recognised from what it or a wrapper prints, and nothing else', () => {
+    for (const out of [OLD, "unknown command 'pair'", 'adb: unknown command: pair']) {
+      expect(noPairCommand(out)).toBe(true);
+    }
+    for (const out of [NEW, 'adb: unknown command pair-device', 'unknown command pairing']) {
+      expect(noPairCommand(out)).toBe(false);
+    }
     expect(parsePairResult(OLD, 'linux')).toEqual({ ok: false, error: ADB_TOO_OLD_ERROR });
   });
 
   it('is detected by running adb pair with no arguments', async () => {
-    const old = adbPrinting(OLD);
-    expect(await old.adb.supportsPair()).toBe(false);
+    const old = adbWith(printing(OLD));
+    expect(await old.adb.supportsPair()).toEqual({ ok: false, error: ADB_TOO_OLD_ERROR });
     expect(old.calls).toEqual([['pair']]);
-    expect(await adbPrinting(NEW).adb.supportsPair()).toBe(true);
+    expect(await adbWith(printing(NEW)).adb.supportsPair()).toEqual({ ok: true });
     // Without adb there's nothing to judge; other checks report it missing.
-    expect(await adbPrinting(OLD, null).adb.supportsPair()).toBe(true);
+    expect(await adbWith(printing(OLD), null).adb.supportsPair()).toEqual({ ok: true });
+  });
+
+  it('reports an adb that can no longer run, and lets a slow one through to pair', async () => {
+    const gone = adbWith(async () => {
+      throw new Error('Could not run adb: spawn ENOENT');
+    });
+    expect(await gone.adb.supportsPair()).toEqual({
+      ok: false,
+      error: 'Could not run adb: spawn ENOENT',
+    });
+    const slow = adbWith(async () => ({ code: null, stdout: '', stderr: '', timedOut: true }));
+    expect(await slow.adb.supportsPair()).toEqual({ ok: true });
+  });
+
+  it('stops waiting at its own deadline when adb never finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = adbWith(() => new Promise<ExecResult>(() => undefined));
+      const answer = stuck.adb.supportsPair();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(await answer).toEqual({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
+type Check = { ok: true } | { ok: false; error: string };
+
 class FakeAdb implements PairingAdb {
-  canPair = true;
+  check: () => Promise<Check> = async () => ({ ok: true });
   pairs: string[] = [];
   mdnsCalls = 0;
-  async supportsPair() {
-    return this.canPair;
+  supportsPair() {
+    return this.check();
   }
   async mdnsServices(): Promise<MdnsService[]> {
     this.mdnsCalls++;
@@ -75,13 +110,22 @@ function setup() {
   return { adb, pairing, logs };
 }
 
+/** A check that waits until the test answers it. */
+function deferredCheck() {
+  let answer: (c: Check) => void = () => undefined;
+  const promise = new Promise<Check>((resolve) => (answer = resolve));
+  return { promise, answer: (c: Check = { ok: true }) => answer(c) };
+}
+
+const CODE = { host: '10.0.0.2', port: 41827, code: '123456' };
+
 describe('pairing with an adb that has no pair command', () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
   afterEach(() => vi.useRealTimers());
 
   it('fails a QR attempt at once with the reason, showing no code and polling nothing', async () => {
     const t = setup();
-    t.adb.canPair = false;
+    t.adb.check = async () => ({ ok: false, error: ADB_TOO_OLD_ERROR });
     const snap = await t.pairing.startQr();
     expect(snap).toMatchObject({
       mode: 'qr',
@@ -91,13 +135,13 @@ describe('pairing with an adb that has no pair command', () => {
     });
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.adb.mdnsCalls).toBe(0);
-    expect(t.logs.join('\n')).toContain('no pair command');
+    expect(t.logs.join('\n')).toContain("Can't pair with this adb");
   });
 
   it('fails a code attempt at once without running adb pair', async () => {
     const t = setup();
-    t.adb.canPair = false;
-    const snap = await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    t.adb.check = async () => ({ ok: false, error: ADB_TOO_OLD_ERROR });
+    const snap = await t.pairing.pairWithCode(CODE);
     expect(snap).toMatchObject({ mode: 'code', status: 'error', error: ADB_TOO_OLD_ERROR });
     await vi.advanceTimersByTimeAsync(0);
     expect(t.adb.pairs).toEqual([]);
@@ -105,12 +149,59 @@ describe('pairing with an adb that has no pair command', () => {
 
   it('pairs normally once adb can pair, including after a failed check', async () => {
     const t = setup();
-    t.adb.canPair = false;
-    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
-    t.adb.canPair = true;
-    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    t.adb.check = async () => ({ ok: false, error: ADB_TOO_OLD_ERROR });
+    await t.pairing.pairWithCode(CODE);
+    t.adb.check = async () => ({ ok: true });
+    await t.pairing.pairWithCode(CODE);
     await vi.advanceTimersByTimeAsync(0);
     expect(t.adb.pairs).toEqual(['10.0.0.2:41827']);
     expect(t.pairing.snapshot()?.status).toBe('success');
+  });
+});
+
+describe('a start that waits for the adb check', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+  afterEach(() => vi.useRealTimers());
+
+  it('does nothing once cancelled during the check', async () => {
+    const t = setup();
+    const d = deferredCheck();
+    t.adb.check = () => d.promise;
+    const started = t.pairing.pairWithCode(CODE);
+    t.pairing.cancel();
+    d.answer();
+    await started;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.adb.pairs).toEqual([]);
+    expect(t.pairing.snapshot()).toBeNull();
+  });
+
+  it('lets the newer start win even when the older check finishes last', async () => {
+    const t = setup();
+    const first = deferredCheck();
+    const second = deferredCheck();
+    t.adb.check = () => first.promise;
+    const older = t.pairing.startQr();
+    t.adb.check = () => second.promise;
+    const newer = t.pairing.pairWithCode(CODE);
+    second.answer();
+    await newer;
+    first.answer();
+    await older;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.adb.pairs).toEqual(['10.0.0.2:41827']);
+    expect(t.pairing.snapshot()).toMatchObject({ mode: 'code', status: 'success' });
+    expect(t.adb.mdnsCalls).toBe(0);
+  });
+
+  it('still starts when nothing overtakes it (liveness)', async () => {
+    const t = setup();
+    const d = deferredCheck();
+    t.adb.check = () => d.promise;
+    const started = t.pairing.startQr();
+    d.answer();
+    const snap = await started;
+    expect(snap).toMatchObject({ mode: 'qr', status: 'waiting' });
+    expect(snap.qrSvg).toContain('<svg');
   });
 });

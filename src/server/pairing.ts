@@ -2,13 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { HttpError } from './errors.ts';
 import type { Hub } from './hub.ts';
-import { ADB_TOO_OLD_ERROR, type MdnsService } from './adb/parse.ts';
+import type { MdnsService } from './adb/parse.ts';
 import type { PairCodeRequest, PairingSnapshot, SessionSnapshot } from '../shared/protocol.ts';
 
 export interface PairingAdb {
   mdnsServices(): Promise<MdnsService[]>;
-  /** False when this adb can't pair at all, so the attempt fails at once with the reason. */
-  supportsPair?(): Promise<boolean>;
+  /** Whether this adb can pair at all; if not, the attempt fails at once with the reason. */
+  supportsPair?(): Promise<{ ok: true } | { ok: false; error: string }>;
   pair(
     addr: string,
     code: string,
@@ -64,6 +64,8 @@ export class PairingManager {
   private readonly now: () => number;
   private readonly logLine: (line: string) => void;
   private current: Attempt | null = null;
+  /** Bumped by every start and cancel; a start that waited checks it's still the latest. */
+  private starts = 0;
 
   constructor(deps: PairingDeps) {
     this.deps = deps;
@@ -112,6 +114,7 @@ export class PairingManager {
   }
 
   cancel() {
+    this.starts++;
     const a = this.current;
     if (a?.timer) clearTimeout(a.timer);
     this.current = null;
@@ -122,10 +125,12 @@ export class PairingManager {
   }
 
   async startQr(): Promise<PairingSnapshot> {
-    // Before cancelling: an old adb would otherwise leave the QR code up until it times out.
-    const canPair = (await this.deps.adb.supportsPair?.()) ?? true;
+    // Claimed before any wait, so a cancel or a newer start during the wait wins.
     this.cancel();
-    if (!canPair) return this.failAtOnce('qr');
+    const ticket = this.starts;
+    const check = await this.checkAdb();
+    if (ticket !== this.starts) return this.superseded('qr');
+    if (!check.ok) return this.failAtOnce('qr', check.error);
     const serviceName = `studio-${randomToken(10)}`;
     const password = randomToken(12);
     const qrSvg = await QRCode.toString(`WIFI:T:ADB;S:${serviceName};P:${password};;`, {
@@ -133,6 +138,7 @@ export class PairingManager {
       margin: 1,
       errorCorrectionLevel: 'M',
     });
+    if (ticket !== this.starts) return this.superseded('qr');
     const a: Attempt = {
       snap: {
         attemptId: randomUUID(),
@@ -155,8 +161,30 @@ export class PairingManager {
     return { ...a.snap };
   }
 
-  /** An attempt that ends as soon as it starts, because this adb has no `pair` command. */
-  private failAtOnce(mode: PairingSnapshot['mode']): PairingSnapshot {
+  private checkAdb(): Promise<{ ok: true } | { ok: false; error: string }> {
+    return this.deps.adb.supportsPair?.() ?? Promise.resolve({ ok: true });
+  }
+
+  /**
+   * What a start returns when it was cancelled or overtaken while it waited. Nothing is stored
+   * or broadcast, so the page keeps showing whatever replaced it.
+   */
+  private superseded(mode: PairingSnapshot['mode']): PairingSnapshot {
+    return (
+      this.snapshot() ?? {
+        attemptId: randomUUID(),
+        mode,
+        status: 'error',
+        qrSvg: null,
+        expiresAt: this.now(),
+        error: 'Pairing was cancelled.',
+        deviceName: null,
+      }
+    );
+  }
+
+  /** An attempt that ends as soon as it starts, because this adb can't pair. */
+  private failAtOnce(mode: PairingSnapshot['mode'], error: string): PairingSnapshot {
     const a: Attempt = {
       snap: {
         attemptId: randomUUID(),
@@ -164,7 +192,7 @@ export class PairingManager {
         status: 'error',
         qrSvg: null,
         expiresAt: this.now(),
-        error: ADB_TOO_OLD_ERROR,
+        error,
         deviceName: null,
       },
       serviceName: null,
@@ -173,7 +201,7 @@ export class PairingManager {
       pairingSeen: 0,
     };
     this.current = a;
-    this.log(a, 'adb has no pair command (older than platform tools 30)');
+    this.log(a, `Can't pair with this adb: ${error}`);
     this.emit();
     return { ...a.snap };
   }
@@ -220,9 +248,11 @@ export class PairingManager {
       throw new HttpError(400, 'Enter the port shown on the phone.', 'INVALID');
     }
     if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'The pairing code is 6 digits.', 'INVALID');
-    const canPair = (await this.deps.adb.supportsPair?.()) ?? true;
     this.cancel();
-    if (!canPair) return this.failAtOnce('code');
+    const ticket = this.starts;
+    const check = await this.checkAdb();
+    if (ticket !== this.starts) return this.superseded('code');
+    if (!check.ok) return this.failAtOnce('code', check.error);
     const a: Attempt = {
       snap: {
         attemptId: randomUUID(),
