@@ -60,6 +60,23 @@ const snapshot = async (a: App) =>
   (await a.server.inject({ url: '/api/snapshot', headers: H })).json() as ServerSnapshot;
 
 describe('POST /api/adb/platform-tools', () => {
+  it("refuses to save a downloaded adb that doesn't run, keeping the setting", async () => {
+    const a = await start({
+      offer: true,
+      installAdb: async (target) => {
+        await mkdir(target, { recursive: true });
+        const adb = path.join(target, 'adb');
+        await writeFile(adb, '#!/bin/sh\nexit 127\n');
+        await chmod(adb, 0o755);
+        return adb;
+      },
+    });
+    const r = await install(a);
+    expect(r.statusCode).toBe(500);
+    expect(r.json()).toMatchObject({ error: expect.stringContaining("doesn't run") });
+    expect((await snapshot(a)).settings.adbPath).toBeNull();
+  });
+
   it('is not offered, and refuses, where the app does not download adb', async () => {
     const a = await start({ offer: false });
     expect((await snapshot(a)).adb.download).toBeNull();

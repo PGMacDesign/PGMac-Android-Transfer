@@ -440,6 +440,11 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       const adbPath = await (opts.installAdb ?? installPlatformTools)(
         opts.platformToolsDir ?? platformToolsDir(),
       );
+      // The same check as any saved adb path, so a download that can't run never replaces one
+      // that can.
+      if (!(await isWorkingAdb(adbPath))) {
+        throw new HttpError(500, "The downloaded adb doesn't run on this computer.");
+      }
       // Saved as the adb path, so an older adb earlier on PATH doesn't win.
       await store.setAdbPath(adbPath);
       hub.emit({ type: 'settings', settings: settings() });

@@ -68,7 +68,8 @@ export function adbRuns(adbPath: string): Promise<boolean> {
 export async function downloadPlatformTools(
   fetchFn: Fetch = fetch,
   pin: { url: string; bytes: number; sha1: string } = PLATFORM_TOOLS,
-  timeoutMs = 120_000,
+  // Generous: about 9.6 MB, and some connections are slow.
+  timeoutMs = 600_000,
 ): Promise<Buffer> {
   const signal = AbortSignal.timeout(timeoutMs);
   // Redirects are followed one hop at a time, each checked before it's requested, so nothing
@@ -97,12 +98,17 @@ export async function downloadPlatformTools(
   }
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    size += chunk.length;
-    if (size > pin.bytes) {
-      throw new HttpError(502, 'The download is larger than the published file.');
+  try {
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      size += chunk.length;
+      if (size > pin.bytes) {
+        throw new HttpError(502, 'The download is larger than the published file.');
+      }
+      chunks.push(Buffer.from(chunk));
     }
-    chunks.push(Buffer.from(chunk));
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(502, `Could not download platform tools: ${(err as Error).message}`);
   }
   const buf = Buffer.concat(chunks);
   const sha1 = createHash('sha1').update(buf).digest('hex');
