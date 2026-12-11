@@ -96,7 +96,9 @@ describe('an adb server left running by an older adb', () => {
     expect(idle.calls).toEqual([['kill-server'], ['start-server']]);
     // Any other failure to stop means the old server may still be there: don't start or claim success.
     const stuck = adbWith((a) =>
-      a[0] === 'kill-server' ? out('error: permission denied') : out('', 0),
+      a[0] === 'kill-server'
+        ? out('cannot connect to daemon at tcp:5037: Permission denied')
+        : out('', 0),
     );
     await expect(stuck.adb.restartServer()).rejects.toThrow(/Could not stop the adb server/);
     expect(stuck.calls).toEqual([['kill-server']]);
@@ -233,6 +235,22 @@ describe('POST /api/adb/restart-server', () => {
     finish();
     expect((await running).statusCode).toBe(200);
     expect((await post('/api/session/start')).json()).toMatchObject({ result: 'connected' });
+  });
+
+  it('is allowed after a successful pairing once the session has ended, not during pairing', async () => {
+    const spy = vi.spyOn(Adb.prototype, 'restartServer').mockResolvedValue(undefined);
+    const snap = vi.spyOn(PairingManager.prototype, 'snapshot');
+    // A success snapshot stays after its pairing; with the session idle, that's no reason to wait.
+    snap.mockReturnValue({ status: 'success' } as ReturnType<PairingManager['snapshot']>);
+    expect((await restart()).statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledTimes(1);
+    for (const status of ['waiting', 'pairing'] as const) {
+      snap.mockReturnValue({ status } as ReturnType<PairingManager['snapshot']>);
+      const r = await restart();
+      expect(r.statusCode, status).toBe(409);
+      expect(r.json().error).toContain('pairing');
+    }
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it('is refused while a phone is connected, restarting nothing', async () => {

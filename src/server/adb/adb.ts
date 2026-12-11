@@ -359,11 +359,9 @@ export class Adb {
   async restartServer(): Promise<void> {
     const stop = await this.exec(['kill-server'], { timeoutMs: 10_000 });
     const stopped = `${stop.stderr}\n${stop.stdout}`;
-    // kill-server also fails when no server is running, which is what it was for.
-    if (
-      stop.timedOut ||
-      (stop.code !== 0 && !/cannot connect to daemon|connection refused/i.test(stopped))
-    ) {
+    // kill-server also fails when no server is listening (connection refused), which is what
+    // it was for; any other failure may mean the old server is still there.
+    if (stop.timedOut || (stop.code !== 0 && !/connection refused/i.test(stopped))) {
       const said = stopped.trim().split('\n')[0];
       throw new AdbError(`Could not stop the adb server${said ? `: ${said}` : ''}.`, stop);
     }

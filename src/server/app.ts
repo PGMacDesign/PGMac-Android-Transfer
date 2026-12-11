@@ -449,7 +449,9 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       throw new HttpError(409, 'End the session before restarting the adb server.');
     }
     const p = pairing.snapshot()?.status;
-    if (p === 'waiting' || p === 'pairing' || p === 'success') {
+    // A 'success' snapshot outlives its pairing; the connection it leads to shows in the
+    // session state checked above.
+    if (p === 'waiting' || p === 'pairing') {
       throw new HttpError(409, 'Wait for pairing to finish before restarting the adb server.');
     }
     if (activeJobCount(queue.jobs()) > 0) {
