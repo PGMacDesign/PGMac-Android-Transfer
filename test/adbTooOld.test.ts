@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Adb, type ExecResult } from '../src/server/adb/adb.ts';
-import { ADB_TOO_OLD_ERROR, noPairCommand, parsePairResult } from '../src/server/adb/parse.ts';
+import { adbTooOldError, noPairCommand, parsePairResult } from '../src/server/adb/parse.ts';
+
+const ADB_TOO_OLD_ERROR = adbTooOldError('linux');
 import { PairingManager, type PairingAdb, type PairingSession } from '../src/server/pairing.ts';
 import type { MdnsService } from '../src/server/adb/parse.ts';
 import type { SessionSnapshot } from '../src/shared/protocol.ts';
@@ -26,6 +28,17 @@ const printing = (out: string) => async (): Promise<ExecResult> => ({
   timedOut: false,
 });
 
+describe('the too-old message', () => {
+  it('names the download for each platform, not just "platform tools"', () => {
+    expect(adbTooOldError('linux')).toContain('Platform Tools for Linux');
+    expect(adbTooOldError('linux')).toContain(
+      'developer.android.com/tools/releases/platform-tools',
+    );
+    expect(adbTooOldError('linux')).toContain('~/Android/Sdk');
+    expect(adbTooOldError('darwin')).toContain('brew upgrade android-platform-tools');
+  });
+});
+
 describe('an adb without the pair command', () => {
   it('is recognised from what it or a wrapper prints, and nothing else', () => {
     for (const out of [OLD, "unknown command 'pair'", 'adb: unknown command: pair']) {
@@ -44,6 +57,7 @@ describe('an adb without the pair command', () => {
 
   it('is detected by running adb pair with no arguments', async () => {
     const old = adbWith(printing(OLD));
+    old.adb.platform = 'linux';
     expect(await old.adb.supportsPair()).toEqual({ ok: false, error: ADB_TOO_OLD_ERROR });
     expect(old.calls).toEqual([['pair']]);
     expect(await adbWith(printing(NEW)).adb.supportsPair()).toEqual({ ok: true });

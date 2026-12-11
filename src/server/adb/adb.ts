@@ -9,7 +9,7 @@ import {
   parseBattery,
   parseConnectOutcome,
   parseDevices,
-  ADB_TOO_OLD_ERROR,
+  adbTooOldError,
   noPairCommand,
   parseMdnsServices,
   parsePairResult,
@@ -313,7 +313,7 @@ export class Adb {
       return { ok: false, error: `Could not run adb (exit ${r.code})${said ? `: ${said}` : ''}` };
     }
     return noPairCommand(`${r.stdout}\n${r.stderr}`)
-      ? { ok: false, error: ADB_TOO_OLD_ERROR }
+      ? { ok: false, error: adbTooOldError(this.platform) }
       : { ok: true };
   }
 

@@ -101,7 +101,7 @@ AppImages need libfuse2: `sudo apt install libfuse2` on Ubuntu 22.04, or `sudo a
 
 The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$ANDROID_SDK_ROOT/platform-tools`, and in `~/Android/Sdk/platform-tools`. You can also pick the file under **Settings…** (**Locate adb…** in the desktop app), or set `ADB_PATH` in `.env` for browser mode.
 
-- **Google's platform tools (recommended, x64 only):** download them into `~/Android/Sdk`, where the app finds them:
+- **Google's platform tools (recommended, x64 only):** Google's "Android SDK Platform Tools" is a zip download, not an apt package ([download page](https://developer.android.com/tools/releases/platform-tools)). Download it into `~/Android/Sdk`, where the app finds it:
 
   ```sh
   curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk

@@ -181,9 +181,20 @@ export function sumSizes(out: string): { bytes: number; files: number } {
 export const ADB_BLOCKED_ERROR =
   'macOS is blocking adb from your local network. Quit any tools using adb, run `adb kill-server && adb start-server` in Terminal, then try again.';
 
-/** An adb older than platform tools 30 has no `pair` command and can't pair over WiFi. */
-export const ADB_TOO_OLD_ERROR =
-  'This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. Install the latest platform tools, choose that adb under Settings…, then try again.';
+/**
+ * For an adb older than platform tools 30, which has no `pair` command. It names the download
+ * for this platform: Linux users search their package manager for "platform tools", find
+ * nothing, and their distribution's `adb` package is usually the old one.
+ */
+export function adbTooOldError(platform: Platform = currentPlatform()): string {
+  const get =
+    platform === 'darwin'
+      ? 'Update it with `brew upgrade android-platform-tools` (or `brew install android-platform-tools`)'
+      : platform === 'linux'
+        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old), unzip it into ~/Android/Sdk"
+        : "Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools";
+  return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${get}, choose that adb under Settings…, then try again.`;
+}
 
 /** adb's "unknown command pair", allowing the quoting and colons wrappers add. */
 export const noPairCommand = (out: string): boolean =>
@@ -205,7 +216,7 @@ export function parsePairResult(
   platform: Platform = currentPlatform(),
 ): { ok: true } | { ok: false; error: string } {
   if (/Successfully paired/i.test(out)) return { ok: true };
-  if (noPairCommand(out)) return { ok: false, error: ADB_TOO_OLD_ERROR };
+  if (noPairCommand(out)) return { ok: false, error: adbTooOldError(platform) };
   if (lanBlocked(out, platform)) return { ok: false, error: ADB_BLOCKED_ERROR };
   const failed = /Failed:\s*(.+)/i.exec(out)?.[1]?.trim();
   if (failed && /password|wrong/i.test(failed)) {
