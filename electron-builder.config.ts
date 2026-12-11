@@ -145,7 +145,7 @@ const config: Configuration = {
     icon: 'build/icons',
     // package.json's desktopName sets the entry's StartupWMClass to the window's app_id, which
     // Electron derives from it, so docks link the running window to the entry. This option names
-    // the .desktop file after desktopName too, keeping all three the same.
+    // the .desktop file after desktopName too, so all three share the base name.
     syncDesktopName: true,
     // The product name has spaces, which make an awkward command and binary name.
     executableName: 'pgmac-android-transfer',
