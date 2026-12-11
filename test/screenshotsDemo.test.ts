@@ -79,17 +79,26 @@ describe('screenshot demo', () => {
     );
   });
 
-  it('builds its snapshot from demo values only, before and after connecting', async () => {
+  it('builds its snapshot from demo values only: idle, connected and transferring', async () => {
     const check = (snap: ServerSnapshot) => {
       expect(snap.mac.home).toBe(demo.home);
-      expect(path.basename(snap.mac.home)).toBe('demo');
+      expect(snap.mac.home).toMatch(/^\/tmp\/pgmac-screenshots-[^/]+\/demo$/);
       expect(snap.mac.storage).toEqual(DEMO_MAC_STORAGE);
       expect(snap.settings.downloadsDir).toBe(path.join(demo.home, 'Downloads'));
       expect(snap.settings.defaultDeviceIp ?? null).toBeNull();
       expect(snap.offlineVolumes).toEqual([]);
       const text = JSON.stringify(snap);
-      for (const real of [os.homedir(), os.userInfo().username, os.hostname()]) {
-        expect(text).not.toContain(real);
+      // A user literally named "demo" would match the fixture's own folder name.
+      const real = [os.homedir(), os.userInfo().username, os.hostname()].filter(
+        (v) => v.length > 0 && v !== 'demo',
+      );
+      for (const value of real) {
+        expect(text).not.toContain(value);
+      }
+      for (const job of snap.jobs) {
+        for (const p of [job.srcPath, job.destDir]) {
+          expect(p.startsWith(`${demo.home}/`) || p.startsWith('/sdcard/')).toBe(true);
+        }
       }
     };
     check(await get<ServerSnapshot>('/api/snapshot'));
@@ -97,5 +106,19 @@ describe('screenshot demo', () => {
     const after = await get<ServerSnapshot>('/api/snapshot');
     check(after);
     expect(after.session).toMatchObject({ state: 'connected', device: { model: DEMO_MODEL } });
+
+    const post = async (url: string, payload: object) =>
+      (await demo.app.server.inject({ method: 'POST', url, headers: H(), payload })).json() as {
+        batchId: string;
+      };
+    const plan = await post('/api/transfers/plan', {
+      from: 'android',
+      srcPaths: ['/sdcard/DCIM/Camera/PXL_20261128_173012345.jpg'],
+      destDir: path.join(demo.home, 'Pictures'),
+    });
+    await post('/api/transfers/commit', { batchId: plan.batchId, decisions: {} });
+    const withJob = await get<ServerSnapshot>('/api/snapshot');
+    expect(withJob.jobs).toHaveLength(1);
+    check(withJob);
   });
 });

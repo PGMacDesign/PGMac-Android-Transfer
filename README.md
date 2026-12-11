@@ -29,7 +29,7 @@ It uses Android's built-in **Wireless debugging** (ADB), so nothing gets install
 
 ## Requirements
 
-- An Android 11+ phone on the same WiFi network as the computer, with **Developer options** enabled
+- An Android phone with **Developer options** enabled. Over WiFi (Wireless debugging) it needs Android 11 or later and the same network as the computer; over USB, Android 6 or later with **USB debugging** on
 - Android platform tools (`adb`), installed as described for [macOS](#macos) or [Linux](#adb-on-linux)
 - **macOS**, or **Linux**: Ubuntu 22.04 or later on x64, or Ubuntu 24.04 or later on arm64 for WiFi (arm64 on 22.04 works over USB only)
 - To run from source instead of the desktop app: [Node.js](https://nodejs.org) 22.18 or newer
@@ -171,7 +171,7 @@ Android turns Wireless debugging off when the phone switches WiFi networks. If S
 
 **Settings…** in the menu sets the default device IP and the adb path. Leave a field empty to fall back to `DEFAULT_DEVICE_IP` or `ADB_PATH` from `.env`, and otherwise to choosing a device each time and finding adb automatically. In the desktop app, **Locate adb…** picks the file in a file dialog. Changes apply at once and are kept across restarts.
 
-The desktop app keeps its settings in its own folder (see the [macOS](#using-the-desktop-app-on-macos) and [Linux](#using-the-desktop-app-on-linux) sections), starting from a copy of browser mode's the first time it runs. Browser mode keeps them in `~/.config/pgmac-transfer`.
+The desktop app keeps its settings in its own folder (see the [macOS](#using-the-desktop-app-on-macos) and [Linux](#using-the-desktop-app-on-linux) sections), starting from a copy of browser mode's settings the first time it runs. Browser mode keeps them in `~/.config/pgmac-transfer`.
 
 ## Running from source (browser mode)
 

@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, open, utimes } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, mkdtemp, open, rm, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { Adb, type ExecOptions, type ExecResult } from '../../src/server/adb/adb.ts';
 import type { MdnsService } from '../../src/server/adb/parse.ts';
@@ -24,6 +23,9 @@ import type {
 export const DEMO_SERIAL = '192.0.2.10:37115';
 export const DEMO_MODEL = 'Pixel 9';
 const DEMO_ANDROID_VERSION = '16';
+
+/** Parent of the demo home folder. */
+export const DEMO_TMP = '/tmp';
 
 /** Shown as the computer's free space, in place of the real disk's. */
 export const DEMO_MAC_STORAGE = { freeBytes: 612 * 1024 ** 3, totalBytes: 1024 ** 4 };
@@ -199,7 +201,9 @@ function record(name: string, n: Node): string {
  * takes no disk space.
  */
 export async function makeDemoHome(files: DemoFile[] = MAC_FILES): Promise<string> {
-  const parent = await mkdtemp(path.join(os.tmpdir(), 'pgmac-screenshots-'));
+  // Under /tmp rather than os.tmpdir(): TMPDIR can point inside a real user's home, and this
+  // path reaches the server's snapshot.
+  const parent = await mkdtemp(path.join(DEMO_TMP, 'pgmac-screenshots-'));
   const home = path.join(parent, 'demo');
   await mkdir(home);
   // Deepest first, so writing a child doesn't bump the parent's date after it's set.
@@ -250,6 +254,15 @@ export interface DemoApp {
 /** The real server, wired to the demo phone, demo home and nothing else on this computer. */
 export async function buildDemoApp(port: number, webRoot?: string): Promise<DemoApp> {
   const home = await makeDemoHome();
+  try {
+    return await buildDemoAppIn(home, port, webRoot);
+  } catch (err) {
+    await rm(path.dirname(home), { recursive: true, force: true });
+    throw err;
+  }
+}
+
+async function buildDemoAppIn(home: string, port: number, webRoot?: string): Promise<DemoApp> {
   const token = randomBytes(16).toString('hex');
   const adb = new DemoAdb();
   // Without a saved downloads folder the app asks the system for the user's real one.

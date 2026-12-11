@@ -50,7 +50,7 @@ async function open(page: Page, side: 'android' | 'mac', name: string) {
 }
 
 /** How the demo home folder is shown, in place of its real temporary path. */
-const SHOWN_HOME = '/Users/demo';
+const SHOWN_HOME = process.platform === 'linux' ? '/home/demo' : '/Users/demo';
 
 /**
  * The demo home lives in a temporary folder whose path is specific to this computer, so it is
@@ -82,7 +82,23 @@ async function shoot(page: Page, home: string, name: string) {
   console.log(`  ${name}.png`);
 }
 
+/**
+ * Playwright settings that would undo this script's guarantees: a remote browser would be sent
+ * the page's token link, and debug mode opens a visible window and the Inspector.
+ */
+function refuseUnsafeEnv() {
+  const unsafe = ['SELENIUM_REMOTE_URL', 'PWDEBUG', 'npm_config_pwdebug'].filter(
+    (k) => process.env[k],
+  );
+  if (unsafe.length) {
+    throw new Error(
+      `Unset ${unsafe.join(', ')} to take screenshots: they send the page elsewhere or open a window.`,
+    );
+  }
+}
+
 async function main() {
+  refuseUnsafeEnv();
   await mkdir(OUT, { recursive: true });
   const browser = await chromium.launch({ headless: true });
   try {
@@ -90,12 +106,15 @@ async function main() {
       // A fresh server per theme, so each set starts from the same state.
       const port = await freePort();
       const { app, home, token } = await buildDemoApp(port, WEB_ROOT);
-      await app.server.listen({ host: '127.0.0.1', port });
       try {
+        await app.server.listen({ host: '127.0.0.1', port });
         const ctx = await browser.newContext({
           viewport: VIEWPORT,
           deviceScaleFactor: 2,
           colorScheme: theme,
+          // Fixed, so the times shown don't depend on (or reveal) where they were captured.
+          timezoneId: 'UTC',
+          locale: 'en-US',
         });
         const page = await ctx.newPage();
         const base = `http://127.0.0.1:${port}`;
