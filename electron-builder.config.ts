@@ -139,7 +139,14 @@ const config: Configuration = {
       { target: 'AppImage', arch: ['x64', 'arm64'] },
     ],
     category: 'Utility',
-    icon: 'build/icon.png',
+    // A folder of standard sizes: electron-builder installs one hicolor size per PNG, and icon
+    // themes list sizes up to 512, so a lone 1024px icon is never found and docks show a
+    // generic one. These are cropped to the artwork, without the macOS icon's padding.
+    icon: 'build/icons',
+    // package.json's desktopName sets the entry's StartupWMClass to the window's app_id, which
+    // Electron derives from it, so docks link the running window to the entry. This option names
+    // the .desktop file after desktopName too, so all three share the base name.
+    syncDesktopName: true,
     // The product name has spaces, which make an awkward command and binary name.
     executableName: 'pgmac-android-transfer',
     // Debian packages require a maintainer, and package.json has no author to take one from.

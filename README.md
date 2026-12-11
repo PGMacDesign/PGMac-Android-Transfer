@@ -258,6 +258,6 @@ npm run format
 
 [MIT](LICENSE)
 
-The app icon (`build/icon.png`) is not covered by the MIT license. It contains the PGMacDesign Tech Thaumaturge logo, which PGMacDesign Inc retains all rights to.
+The app icon (`build/icon.png` and the sized copies in `build/icons/`) is not covered by the MIT license. It contains the PGMacDesign Tech Thaumaturge logo, which PGMacDesign Inc retains all rights to.
 
 The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/). Android is a trademark of Google LLC.

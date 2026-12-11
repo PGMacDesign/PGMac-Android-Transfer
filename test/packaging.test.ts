@@ -269,8 +269,9 @@ describe('packaging config', () => {
     ]);
     expect(config.linux).toMatchObject({
       category: 'Utility',
-      icon: 'build/icon.png',
+      icon: 'build/icons',
       executableName: 'pgmac-android-transfer',
+      syncDesktopName: true,
       // fpm refuses to build a deb without a maintainer, and package.json has no author.
       maintainer: 'PGMacDesign <pgmacdesign@gmail.com>',
     });
@@ -297,6 +298,28 @@ describe('packaging config', () => {
     // The deb needs a homepage; without one electron-builder parses the git remote, which an
     // SSH host alias or a worktree checkout breaks.
     expect(pkg.homepage).toBe('https://github.com/PGMacDesign/PGMac-Android-Transfer');
+  });
+
+  it('ships the Linux icon as a square PNG at every standard hicolor size', () => {
+    const dir = path.join(root, 'build', 'icons');
+    for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+      const png = readFileSync(path.join(dir, `${size}x${size}.png`));
+      // PNG IHDR: width and height are the big-endian words at bytes 16 and 20.
+      expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    }
+    // macOS keeps the padded 1024px source.
+    expect(config.mac?.icon).toBe('build/icon.png');
+  });
+
+  it('names the window after the .desktop entry so docks show its icon', () => {
+    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+      desktopName?: string;
+    };
+    // desktopName gives StartupWMClass the window's app_id; syncDesktopName names the .desktop
+    // file after it. It must equal executableName's entry, the name 0.3.0 installed.
+    expect(pkg.desktopName).toBe(`${config.linux?.executableName}.desktop`);
+    expect(config.linux?.syncDesktopName).toBe(true);
   });
 
   it('has a make:linux script that builds the UI first and packages only for Linux', () => {
