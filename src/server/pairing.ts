@@ -1,4 +1,4 @@
-import type { PairCheck, PairFailure } from './adb/parse.ts';
+import { QR_NO_MDNS_ERROR, type PairCheck, type PairFailure } from './adb/parse.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { HttpError } from './errors.ts';
@@ -10,6 +10,7 @@ export interface PairingAdb {
   mdnsServices(): Promise<MdnsService[]>;
   /** Whether this adb can pair at all; if not, the attempt fails at once with the reason. */
   supportsPair?(): Promise<PairCheck>;
+  qrUnavailable?(): Promise<boolean>;
   pair(addr: string, code: string, stillWanted?: () => boolean): Promise<PairCheck>;
 }
 
@@ -128,6 +129,11 @@ export class PairingManager {
     const check = await this.checkAdb();
     if (ticket !== this.starts) return this.superseded('qr');
     if (!check.ok) return this.failAtOnce('qr', check);
+    const noMdns = (await this.deps.adb.qrUnavailable?.()) === true;
+    if (ticket !== this.starts) return this.superseded('qr');
+    if (noMdns) {
+      return this.failAtOnce('qr', { ok: false, error: QR_NO_MDNS_ERROR, restartServer: true });
+    }
     const serviceName = `studio-${randomToken(10)}`;
     const password = randomToken(12);
     const qrSvg = await QRCode.toString(`WIFI:T:ADB;S:${serviceName};P:${password};;`, {

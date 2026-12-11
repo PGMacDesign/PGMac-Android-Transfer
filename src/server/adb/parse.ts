@@ -232,6 +232,9 @@ export type PairCheck = { ok: true } | PairFailure;
  */
 export const staleServer = (out: string): boolean => /unknown host service/i.test(out);
 
+export const QR_NO_MDNS_ERROR =
+  'The adb server can’t look for phones on the network (it doesn’t support mDNS), so QR pairing can’t work. If you recently switched to a newer adb, an older adb’s server may still be running: restart the adb server, then try again. Otherwise, pair with a code.';
+
 export const ADB_SERVER_STALE_ERROR =
   'An older adb server is still running in the background, started earlier by an older adb, and it can’t pair. Restart the adb server, then try again.';
 

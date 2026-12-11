@@ -18,7 +18,6 @@ import {
   type AttachedDevice,
   type ConnectResult,
   type MdnsService,
-  ADB_SERVER_STALE_ERROR,
   staleServer,
   type PairCheck,
 } from './parse.ts';
@@ -335,26 +334,39 @@ export class Adb {
     if (noPairCommand(`${r.stdout}\n${r.stderr}`)) {
       return { ok: false, error: adbTooOldError(this.platform), tooOld: true };
     }
-    // `adb pair` with no arguments never reaches the server, so ask it something only a
-    // current server answers. Unknown (late, or any other failure) is not refused.
-    const m = await Promise.race([
-      this.exec(['mdns', 'check'], { timeoutMs: 5000 }).catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000).unref()),
-    ]);
-    if (m && !m.timedOut && staleServer(`${m.stdout}\n${m.stderr}`)) {
-      return { ok: false, error: ADB_SERVER_STALE_ERROR, restartServer: true };
-    }
     return { ok: true };
   }
 
   /**
-   * Stops the adb server and starts a new one from this adb. Other tools using adb lose their
+   * Whether QR pairing can't work because the adb server refuses mDNS ("unknown host service")
+   * and there's no Bonjour fallback. That is either a server an older adb started or an adb
+   * built without mDNS; restarting the server fixes the first, pairing by code works for both.
+   * Unknown (late, or any other answer) is not refused.
+   */
+  async qrUnavailable(): Promise<boolean> {
+    if (!this.bin || bonjourAvailable()) return false;
+    const m = await Promise.race([
+      this.exec(['mdns', 'check'], { timeoutMs: 5000 }).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000).unref()),
+    ]);
+    return !!m && !m.timedOut && staleServer(`${m.stdout}\n${m.stderr}`);
+  }
+
+  /**
+   * Stops the adb server and starts a new one from this adb, failing if the old one won't stop. Other tools using adb lose their
    * connections, so this runs only when the user asks for it (`POST /api/adb/restart-server`).
    */
   async restartServer(): Promise<void> {
     const stop = await this.exec(['kill-server'], { timeoutMs: 10_000 });
-    // kill-server fails when no server is running, which is fine: start-server decides.
-    void stop;
+    const stopped = `${stop.stderr}\n${stop.stdout}`;
+    // kill-server also fails when no server is running, which is what it was for.
+    if (
+      stop.timedOut ||
+      (stop.code !== 0 && !/cannot connect to daemon|connection refused/i.test(stopped))
+    ) {
+      const said = stopped.trim().split('\n')[0];
+      throw new AdbError(`Could not stop the adb server${said ? `: ${said}` : ''}.`, stop);
+    }
     const start = await this.exec(['start-server'], { timeoutMs: 15_000 });
     if (start.timedOut || start.code !== 0) {
       const said = `${start.stderr}\n${start.stdout}`.trim().split('\n')[0];

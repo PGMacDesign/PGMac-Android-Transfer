@@ -433,30 +433,49 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   server.post('/api/adb/recheck', refreshAdb);
 
   // Kills the adb server, which also cuts off any other tool using adb, so it needs the user's
-  // confirmation in the request and is refused while this app is connected or transferring.
+  // confirmation in the request. It never overlaps this app's own adb work: it's refused while
+  // a session is connected or being set up, pairing is under way or transfers are active, and
+  // those are refused while it runs (`adbExclusive`).
   let restarting: Promise<{ ok: true }> | null = null;
+  let acquiring = 0;
   server.post('/api/adb/restart-server', async (req) => {
     if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) {
       throw invalid('Confirm restarting the adb server.');
     }
+    if (restarting) return restarting;
     if (!adb.bin) throw new HttpError(409, 'adb was not found.');
     const state = session.snapshot().state;
-    if (state !== 'idle' && state !== 'lost') {
+    if (acquiring > 0 || (state !== 'idle' && state !== 'lost')) {
       throw new HttpError(409, 'End the session before restarting the adb server.');
+    }
+    const p = pairing.snapshot()?.status;
+    if (p === 'waiting' || p === 'pairing' || p === 'success') {
+      throw new HttpError(409, 'Wait for pairing to finish before restarting the adb server.');
     }
     if (activeJobCount(queue.jobs()) > 0) {
       throw new HttpError(409, 'Wait for transfers to finish before restarting the adb server.');
     }
-    restarting ??= (async () => {
-      // A pairing attempt would be talking to the server being replaced.
-      pairing.cancel();
-      await adb.restartServer();
-      return { ok: true as const };
-    })().finally(() => {
-      restarting = null;
-    });
+    // Pairing is left as it is: the window that asked for this keeps showing the outcome.
+    restarting = adb
+      .restartServer()
+      .then(() => ({ ok: true as const }))
+      .finally(() => {
+        restarting = null;
+      });
     return restarting;
   });
+  /** Runs adb work that a restart must not cut off, refusing it while a restart runs. */
+  const adbExclusive = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    if (restarting) {
+      throw new HttpError(409, 'The adb server is restarting. Try again in a moment.');
+    }
+    acquiring++;
+    try {
+      return await work();
+    } finally {
+      acquiring--;
+    }
+  };
 
   // One download at a time; a second request waits for the same one.
   let installing: Promise<AdbStatus> | null = null;
@@ -493,24 +512,24 @@ export async function buildApp(opts: AppOptions): Promise<App> {
 
   server.post('/api/session/start', async () => {
     requireAdb();
-    return session.start();
+    return adbExclusive(() => session.start());
   });
   server.post('/api/session/connect', async (req) => {
     requireAdb();
     const id = body<{ id: string }>(req).id;
     if (typeof id !== 'string') throw invalid('Device id is required.');
-    return session.connect(id);
+    return adbExclusive(() => session.connect(id));
   });
-  server.post('/api/session/reconnect', async () => session.reconnect());
+  server.post('/api/session/reconnect', async () => adbExclusive(() => session.reconnect()));
   server.post('/api/session/end', async () => session.end());
 
   server.post('/api/pair/qr', async () => {
     requireAdb();
-    return pairing.startQr();
+    return adbExclusive(() => pairing.startQr());
   });
   server.post('/api/pair/code', async (req) => {
     requireAdb();
-    return pairing.pairWithCode(body<PairCodeRequest>(req) as PairCodeRequest);
+    return adbExclusive(() => pairing.pairWithCode(body<PairCodeRequest>(req) as PairCodeRequest));
   });
   server.post('/api/pair/cancel', async () => {
     pairing.cancel();

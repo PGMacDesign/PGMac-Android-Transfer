@@ -1,9 +1,17 @@
 import { rm } from 'node:fs/promises';
+
+// QR detection only applies without the macOS dns-sd fallback; each test picks.
+const bonjour = vi.hoisted(() => ({ available: false }));
+vi.mock('../src/server/adb/bonjour.ts', async (orig) => ({
+  ...(await orig<typeof import('../src/server/adb/bonjour.ts')>()),
+  bonjourAvailable: () => bonjour.available,
+}));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Adb, type ExecResult } from '../src/server/adb/adb.ts';
 import {
   ADB_BLOCKED_ERROR,
   ADB_SERVER_STALE_ERROR,
+  QR_NO_MDNS_ERROR,
   parsePairResult,
   type MdnsService,
   type PairCheck,
@@ -51,37 +59,53 @@ describe('an adb server left running by an older adb', () => {
     ).not.toHaveProperty('restartServer');
   });
 
-  it('is detected before pairing by asking the server for mdns', async () => {
+  it('never blocks code pairing before it runs, since only adb pair can say', async () => {
     const stale = adbWith((a) => out(a[0] === 'pair' ? USAGE : STALE));
-    expect(await stale.adb.supportsPair()).toEqual({
-      ok: false,
-      error: ADB_SERVER_STALE_ERROR,
-      restartServer: true,
-    });
-    expect(stale.calls).toEqual([['pair'], ['mdns', 'check']]);
-    // A current server without mdns (Debian's build) still pairs by code: not refused.
-    const noMdns = adbWith((a) => out(a[0] === 'pair' ? USAGE : 'ERROR: mdns discovery disabled'));
-    expect(await noMdns.adb.supportsPair()).toEqual({ ok: true });
-    const healthy = adbWith((a) =>
-      out(
-        a[0] === 'pair' ? USAGE : 'mdns daemon version [Openscreen discovery 0.0.0]',
-        a[0] === 'pair' ? 1 : 0,
-      ),
-    );
-    expect(await healthy.adb.supportsPair()).toEqual({ ok: true });
+    expect(await stale.adb.supportsPair()).toEqual({ ok: true });
+    expect(stale.calls).toEqual([['pair']]);
   });
 
-  it('restartServer stops then starts the server, and reports a start that fails', async () => {
-    const ok = adbWith((a) =>
-      out(a[0] === 'kill-server' ? 'cannot connect to daemon' : '', a[0] === 'kill-server' ? 1 : 0),
+  it('blocks QR pairing when the server refuses mDNS and there is no Bonjour fallback', async () => {
+    bonjour.available = false;
+    const stale = adbWith(() => out(STALE));
+    expect(await stale.adb.qrUnavailable()).toBe(true);
+    expect(stale.calls).toEqual([['mdns', 'check']]);
+    // Other answers, including a server built without mDNS saying so differently, aren't refused.
+    for (const answer of [
+      'ERROR: mdns discovery disabled',
+      'mdns daemon version [Openscreen 0.0.0]',
+    ]) {
+      expect(await adbWith(() => out(answer)).adb.qrUnavailable()).toBe(false);
+    }
+    // macOS finds phones through dns-sd as well, so QR still has a way to work.
+    bonjour.available = true;
+    const mac = adbWith(() => out(STALE));
+    expect(await mac.adb.qrUnavailable()).toBe(false);
+    expect(mac.calls).toEqual([]);
+    bonjour.available = false;
+  });
+
+  it('restartServer stops then starts the server, and fails if either step fails', async () => {
+    // kill-server with no server running fails harmlessly.
+    const idle = adbWith((a) =>
+      a[0] === 'kill-server'
+        ? out('cannot connect to daemon at tcp:5037: Connection refused')
+        : out('', 0),
     );
-    await ok.adb.restartServer();
-    expect(ok.calls).toEqual([['kill-server'], ['start-server']]);
+    await idle.adb.restartServer();
+    expect(idle.calls).toEqual([['kill-server'], ['start-server']]);
+    // Any other failure to stop means the old server may still be there: don't start or claim success.
+    const stuck = adbWith((a) =>
+      a[0] === 'kill-server' ? out('error: permission denied') : out('', 0),
+    );
+    await expect(stuck.adb.restartServer()).rejects.toThrow(/Could not stop the adb server/);
+    expect(stuck.calls).toEqual([['kill-server']]);
+    const hung = adbWith((a) =>
+      a[0] === 'kill-server' ? { ...out(''), timedOut: true } : out('', 0),
+    );
+    await expect(hung.adb.restartServer()).rejects.toThrow(/Could not stop the adb server/);
     const bad = adbWith((a) =>
-      out(
-        a[0] === 'start-server' ? 'could not install *smartsocket* listener' : '',
-        a[0] === 'start-server' ? 1 : 0,
-      ),
+      a[0] === 'start-server' ? out('could not install *smartsocket* listener') : out('', 0),
     );
     await expect(bad.adb.restartServer()).rejects.toThrow(/Could not start the adb server/);
   });
@@ -90,6 +114,10 @@ describe('an adb server left running by an older adb', () => {
 class FakeAdb implements PairingAdb {
   check: () => Promise<PairCheck> = async () => ({ ok: true });
   pairResult: PairCheck = { ok: true };
+  noMdns = false;
+  async qrUnavailable() {
+    return this.noMdns;
+  }
   supportsPair() {
     return this.check();
   }
@@ -109,7 +137,7 @@ describe('pairing offers a server restart only when it would help', () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
   afterEach(() => vi.useRealTimers());
 
-  it('marks QR and code attempts from the check or from adb pair, and nothing else', async () => {
+  it('offers it for QR without mDNS and for adb pair saying so, and never otherwise', async () => {
     const adb = new FakeAdb();
     const pairing = new PairingManager({
       adb,
@@ -119,18 +147,28 @@ describe('pairing offers a server restart only when it would help', () => {
       pollMs: 100,
       log: () => undefined,
     });
-    const stale: PairCheck = { ok: false, error: ADB_SERVER_STALE_ERROR, restartServer: true };
-    adb.check = async () => stale;
-    expect((await pairing.startQr()).restartAdbServer).toBe(true);
-    adb.check = async () => ({ ok: true });
-    adb.pairResult = stale;
-    await pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    const code = { host: '10.0.0.2', port: 41827, code: '123456' };
+    adb.noMdns = true;
+    expect(await pairing.startQr()).toMatchObject({
+      status: 'error',
+      error: QR_NO_MDNS_ERROR,
+      restartAdbServer: true,
+    });
+    // Code pairing isn't held back by the mDNS answer: adb pair runs and can succeed.
+    await pairing.pairWithCode(code);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.snapshot()?.status).toBe('success');
+    adb.noMdns = false;
+    adb.pairResult = { ok: false, error: ADB_SERVER_STALE_ERROR, restartServer: true };
+    await pairing.pairWithCode(code);
     await vi.advanceTimersByTimeAsync(0);
     expect(pairing.snapshot()).toMatchObject({ status: 'error', restartAdbServer: true });
     adb.pairResult = { ok: false, error: 'Wrong pairing code.' };
-    await pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await pairing.pairWithCode(code);
     await vi.advanceTimersByTimeAsync(0);
     expect(pairing.snapshot()).toMatchObject({ status: 'error', restartAdbServer: false });
+    // A QR attempt with mDNS working starts normally.
+    expect((await pairing.startQr()).status).toBe('waiting');
   });
 });
 
@@ -171,6 +209,30 @@ describe('POST /api/adb/restart-server', () => {
     // A later request restarts again rather than reusing the earlier one.
     expect((await restart()).statusCode).toBe(200);
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds off sessions and pairing while it runs, and lets them through after', async () => {
+    let finish: () => void = () => undefined;
+    vi.spyOn(Adb.prototype, 'restartServer').mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const running = restart();
+    await new Promise((r) => setTimeout(r, 20));
+    const post = (url: string, payload?: object) =>
+      demo.app.server.inject({ method: 'POST', url, headers: H(), payload });
+    for (const [url, payload] of [
+      ['/api/session/start', undefined],
+      ['/api/session/reconnect', undefined],
+      ['/api/pair/qr', undefined],
+      ['/api/pair/code', { host: '10.0.0.2', port: 41827, code: '123456' }],
+    ] as const) {
+      const r = await post(url, payload);
+      expect(r.statusCode, url).toBe(409);
+      expect(r.json().error, url).toContain('restarting');
+    }
+    finish();
+    expect((await running).statusCode).toBe(200);
+    expect((await post('/api/session/start')).json()).toMatchObject({ result: 'connected' });
   });
 
   it('is refused while a phone is connected, restarting nothing', async () => {
