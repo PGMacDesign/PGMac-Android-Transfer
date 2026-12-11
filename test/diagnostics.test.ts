@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { Adb, traceEntry, type AdbTraceEntry, type ExecResult } from '../src/server/adb/adb.ts';
 import {
   EventLog,
+  describeAdbPath,
   maskDeviceList,
   maskDiagnostics,
   renderDiagnostics,
+  subnetLines,
   traceLine,
   type DiagnosticsInput,
 } from '../src/server/diagnostics.ts';
@@ -87,6 +89,22 @@ describe('masking', () => {
     );
   });
 
+  it('hides IPv6 addresses and .local host names', () => {
+    expect(maskDiagnostics('connect [fd12:3456::42]:5555 and alice-phone.local:5555', '/h')).toBe(
+      'connect [ipv6]:5555 and <host>.local:5555',
+    );
+    // Not a host name: the Linux log folder.
+    expect(maskDiagnostics('~/.local/state/pgmac', '/h')).toBe('~/.local/state/pgmac');
+  });
+
+  it('replaces serials and host names in adb devices, keeping ports, IPv4 and emulators', () => {
+    expect(
+      maskDeviceList(
+        'alice-phone.local:5555 device\nadb-4B27-Xy._adb-tls-connect._tcp device model:Pixel_9\n',
+      ),
+    ).toBe('<device 1>:5555 device; <device 2> (found by mDNS) device model:Pixel_9');
+  });
+
   it('replaces USB serials in adb devices and keeps addresses and emulators', () => {
     expect(
       maskDeviceList(
@@ -96,6 +114,33 @@ describe('masking', () => {
       '<device 1> device usb:1-2 model:Pixel_9_Pro; 192.168.1.51:37115 device model:Pixel_9_Pro; emulator-5554 offline',
     );
     expect(maskDeviceList('List of devices attached\n\n')).toBe('none attached');
+  });
+});
+
+describe('adb location', () => {
+  it('shows standard install folders and hides any other path', () => {
+    expect(describeAdbPath('/home/alice/Android/Sdk/platform-tools/adb', '/home/alice')).toBe(
+      '~/Android/Sdk/platform-tools/adb',
+    );
+    expect(describeAdbPath('/opt/homebrew/bin/adb', '/Users/alice')).toBe('/opt/homebrew/bin/adb');
+    expect(describeAdbPath('/Users/alice/Clients/Acme/adb-wrapper', '/Users/alice')).toBe(
+      'a custom location',
+    );
+    expect(describeAdbPath('/Volumes/alice/tools/adb', '/Users/alice')).toBe('a custom location');
+  });
+});
+
+describe('subnets', () => {
+  const ifaces = [
+    { name: 'en0', address: '192.168.1.10', prefix: 25 },
+    { name: 'en1', address: '10.0.0.5', prefix: 8 },
+  ];
+  it('decides from the real addresses, so a /25 split shows even though masking hides it', () => {
+    expect(subnetLines(['192.168.1.20', '192.168.1.200', '10.9.9.9'], ifaces)).toEqual([
+      '192.168.1.20: same subnet as en0',
+      "192.168.1.200: not on any of this computer's subnets",
+      '10.9.9.9: same subnet as en1',
+    ]);
   });
 });
 
@@ -118,15 +163,18 @@ describe('renderDiagnostics', () => {
     home: '/home/alice',
     adb: {
       path: '/home/alice/Android/Sdk/platform-tools/adb',
+      source: 'automatic',
       version: '37.0.3',
       mdnsCheck: 'mdns daemon version [Openscreen discovery 0.0.0]',
       devices: 'none attached',
     },
-    session: { state: 'idle', transport: null, error: null },
+    session: { state: 'idle', transport: null, host: null, error: null },
     pairing: { mode: 'qr', status: 'error', error: 'Could not reach the phone at that address.' },
-    settings: { defaultDeviceIp: '192.168.1.51', adbPath: null, maxConcurrent: 3 },
-    interfaces: ['enp7s0 192.168.1.56/22'],
+    settings: { defaultDeviceIp: '192.168.1.51', maxConcurrent: 3 },
+    interfaces: [{ name: 'enp7s0', address: '192.168.1.56', prefix: 22 }],
     events: ['2026-12-11T17:55:57.552Z [adb] pair 192.168.1.51:42599 [code] -> exit 1 in 3061 ms'],
+    secrets: ['tok-123'],
+    user: 'alice',
   };
 
   it('lays out every section, masked', () => {
@@ -134,7 +182,9 @@ describe('renderDiagnostics', () => {
     for (const want of [
       'App: 0.3.1, desktop app (Electron 44.7.0, Node 24.0.0)',
       'System: Pop!_OS 24.04 LTS',
-      'adb: ~/Android/Sdk/platform-tools/adb',
+      'adb: ~/Android/Sdk/platform-tools/adb (automatic)',
+      'Phone addresses tried:',
+      '  192.168.1.x: same subnet as enp7s0',
       'adb mdns check: mdns daemon version',
       'Pairing: qr, error: Could not reach the phone at that address.',
       'default device IP 192.168.1.x',
@@ -147,15 +197,43 @@ describe('renderDiagnostics', () => {
     expect(text).not.toContain('192.168.1.51');
   });
 
+  it('hides secrets and a custom adb path, including where adb’s own output repeats it', () => {
+    const text = renderDiagnostics({
+      ...input,
+      adb: { ...input.adb, path: '/home/alice/Clients/Acme/adb', source: 'settings' },
+      events: [
+        '[adb] version -> exit 0 in 4 ms: Version 37.0.3 | Installed as /home/alice/Clients/Acme/adb',
+        '[adb] connect 192.168.1.51:5555 -> exit 1 in 9 ms: env API_TOKEN=tok-123',
+      ],
+    });
+    expect(text).toContain('adb: a custom location (settings)');
+    expect(text).toContain('Installed as a custom location');
+    expect(text).not.toContain('Acme');
+    expect(text).not.toContain('tok-123');
+    expect(text).toContain('API_TOKEN=[hidden]');
+  });
+
+  it('hides the account name where adb mentions it', () => {
+    const text = renderDiagnostics({
+      ...input,
+      adb: {
+        ...input.adb,
+        devices: 'error: insufficient permissions; user alice is not in the plugdev group',
+      },
+    });
+    expect(text).toContain('user <user> is not in the plugdev group');
+    expect(text).not.toMatch(/\balice\b/);
+  });
+
   it('says plainly when there is nothing to report', () => {
     const text = renderDiagnostics({
       ...input,
-      adb: { path: null, version: null, mdnsCheck: null, devices: null },
+      adb: { path: null, source: 'automatic', version: null, mdnsCheck: null, devices: null },
       pairing: null,
       interfaces: [],
       events: [],
     });
-    expect(text).toContain('adb: not found');
+    expect(text).toContain('adb: not found (automatic)');
     expect(text).toContain('Pairing: none');
     expect(text).toContain('  none found');
     expect(text).toContain('  none yet');

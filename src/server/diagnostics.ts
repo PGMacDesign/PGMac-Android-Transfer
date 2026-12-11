@@ -28,6 +28,12 @@ export function traceLine(e: AdbTraceEntry): string {
   return `[adb] ${e.args.join(' ')} -> ${end} in ${e.ms} ms${e.output ? `: ${e.output}` : ''}`;
 }
 
+export interface NetInterface {
+  name: string;
+  address: string;
+  prefix: number;
+}
+
 export interface DiagnosticsInput {
   generatedAt: Date;
   appVersion: string;
@@ -36,19 +42,77 @@ export interface DiagnosticsInput {
   home: string;
   adb: {
     path: string | null;
+    /** Where the path came from: Settings, ADB_PATH, or found automatically. */
+    source: 'settings' | 'ADB_PATH' | 'automatic';
     version: string | null;
     /** `adb mdns check`, which says whether this adb can discover phones itself. */
     mdnsCheck: string | null;
     devices: string | null;
   };
-  session: { state: string; transport: string | null; error: string | null };
+  session: {
+    state: string;
+    transport: string | null;
+    host: string | null;
+    error: string | null;
+  };
   pairing: { mode: string; status: string; error: string | null } | null;
-  settings: { defaultDeviceIp: string | null; adbPath: string | null; maxConcurrent: number };
-  interfaces: string[];
+  settings: { defaultDeviceIp: string | null; maxConcurrent: number };
+  interfaces: NetInterface[];
   events: string[];
+  /** Values that must never appear, such as the API token. */
+  secrets: string[];
+  /** The account name, which adb's messages can include ("user alice is not in the plugdev group"). */
+  user: string;
+}
+
+/** Folders adb is commonly installed in, shown as they are; any other path is not shown. */
+const KNOWN_ADB_DIRS = [
+  '/usr/bin',
+  '/usr/local/bin',
+  '/opt/homebrew/bin',
+  '/bin',
+  '~/Android/Sdk/platform-tools',
+  '~/Library/Android/sdk/platform-tools',
+];
+
+/**
+ * adb's location if it's a standard one, or just "a custom location": a path the user chose can
+ * name their projects or clients, and the report promises no file names.
+ */
+export function describeAdbPath(p: string, home: string): string {
+  const shown = home.length > 1 && p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p;
+  const dir = shown.slice(0, shown.lastIndexOf('/'));
+  return KNOWN_ADB_DIRS.includes(dir) ? shown : 'a custom location';
+}
+
+const toInt = (ip: string) => ip.split('.').reduce((n, part) => (n << 8) + Number(part), 0) >>> 0;
+const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+
+/**
+ * For each phone address the app tried, which of this computer's interfaces share its subnet.
+ * Worked out from the real addresses, since masking hides the part that decides it.
+ */
+export function subnetLines(targets: string[], interfaces: NetInterface[]): string[] {
+  return [...new Set(targets)]
+    .filter((t) => !t.startsWith('127.'))
+    .map((t) => {
+      const same = interfaces.filter((i) => {
+        const mask = i.prefix === 0 ? 0 : (~0 << (32 - i.prefix)) >>> 0;
+        return (toInt(t) & mask) >>> 0 === (toInt(i.address) & mask) >>> 0;
+      });
+      return same.length
+        ? `${t}: same subnet as ${same.map((i) => i.name).join(', ')}`
+        : `${t}: not on any of this computer's subnets`;
+    });
 }
 
 export function renderDiagnostics(d: DiagnosticsInput): string {
+  const targets = [
+    ...(d.session.host ? [d.session.host] : []),
+    ...d.events.flatMap((e) => (/\[adb\] (?:pair|connect) /.test(e) ? (e.match(IPV4) ?? []) : [])),
+  ];
+  const subnets = subnetLines(targets, d.interfaces);
+  const adbPath = d.adb.path ? describeAdbPath(d.adb.path, d.home) : null;
   const lines = [
     'PGMac Android Transfer diagnostics',
     `Generated: ${d.generatedAt.toISOString()}`,
@@ -56,7 +120,7 @@ export function renderDiagnostics(d: DiagnosticsInput): string {
     `App: ${d.appVersion}, ${d.runtime}`,
     `System: ${d.os}`,
     '',
-    `adb: ${d.adb.path ?? 'not found'}`,
+    `adb: ${adbPath ?? 'not found'} (${d.adb.source})`,
     `adb version: ${d.adb.version ?? 'unknown'}`,
     `adb mdns check: ${d.adb.mdnsCheck ?? 'not run'}`,
     `adb devices: ${d.adb.devices ?? 'not run'}`,
@@ -67,21 +131,34 @@ export function renderDiagnostics(d: DiagnosticsInput): string {
       ? `Pairing: ${d.pairing.mode}, ${d.pairing.status}${d.pairing.error ? `: ${d.pairing.error}` : ''}`
       : 'Pairing: none',
     '',
-    `Settings: default device IP ${d.settings.defaultDeviceIp ?? 'unset'}, adb path ${d.settings.adbPath ?? 'automatic'}, ${d.settings.maxConcurrent} parallel transfers`,
+    `Settings: default device IP ${d.settings.defaultDeviceIp ?? 'unset'}, ${d.settings.maxConcurrent} parallel transfers`,
     '',
     'Network interfaces:',
-    ...(d.interfaces.length ? d.interfaces.map((i) => `  ${i}`) : ['  none found']),
+    ...(d.interfaces.length
+      ? d.interfaces.map((i) => `  ${i.name} ${i.address}/${i.prefix}`)
+      : ['  none found']),
+    ...(subnets.length ? ['', 'Phone addresses tried:', ...subnets.map((l) => `  ${l}`)] : []),
     '',
     `Recent pairing and connection events (${d.events.length}):`,
     ...(d.events.length ? d.events.map((e) => `  ${e}`) : ['  none yet']),
   ];
-  return maskDiagnostics(lines.join('\n'), d.home) + '\n';
+  let text = lines.join('\n');
+  // adb's own output (`adb version` prints "Installed as <path>") can repeat a custom path.
+  if (d.adb.path && adbPath) text = text.split(d.adb.path).join(adbPath);
+  for (const secret of d.secrets) if (secret) text = text.split(secret).join('[hidden]');
+  text = maskDiagnostics(text, d.home);
+  if (d.user.length > 1) {
+    const name = d.user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(`\\b${name}\\b`, 'g'), '<user>');
+  }
+  return text + '\n';
 }
 
 /**
  * Hides what identifies the user or their network before the text leaves the app: the home
- * folder (it holds the user name), the last part of every IPv4 address except loopback, and
- * phone serial numbers. The rest of an address is kept so a subnet mismatch still shows.
+ * folder (it holds the user name), the last part of every IPv4 address except loopback, IPv6
+ * addresses and `.local` host names, and phone serial numbers. The rest of an IPv4 address is
+ * kept so the subnets still read.
  */
 export function maskDiagnostics(text: string, home: string): string {
   let out = text;
@@ -89,12 +166,18 @@ export function maskDiagnostics(text: string, home: string): string {
   out = out.replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, (m, a: string, b, c) =>
     a === '127' ? m : `${a}.${b}.${c}.x`,
   );
+  // Bracketed, as adb writes an IPv6 address with a port.
+  out = out.replace(/\[[0-9A-Fa-f:.%\w]*:[0-9A-Fa-f:.%\w]*\]/g, '[ipv6]');
+  out = out.replace(/\b[\w-]+\.local\b/g, '<host>.local');
   // adb's mDNS names embed the serial: adb-<serial>-<random>.
   out = out.replace(/\badb-[A-Za-z0-9]+-([A-Za-z0-9]+)\b/g, 'adb-<serial>-$1');
   return out;
 }
 
-/** `adb devices -l` with each USB serial replaced, keeping the state, transport and model. */
+/**
+ * `adb devices -l` with each serial or host name replaced, keeping IPv4 addresses (masked
+ * later), emulators, ports, the state, transport and model.
+ */
 export function maskDeviceList(out: string): string {
   const rows = out
     .split('\n')
@@ -104,19 +187,25 @@ export function maskDeviceList(out: string): string {
   return rows
     .map((row, i) => {
       const [serial = '', ...rest] = row.split(/\s+/);
-      const keep =
-        /^emulator-\d+$/.test(serial) || serial.includes(':') || serial.startsWith('adb-');
-      return [keep ? serial : `<device ${i + 1}>`, ...rest].join(' ');
+      const port = /:(\d+)$/.exec(serial)?.[1];
+      const host = port ? serial.slice(0, -(port.length + 1)) : serial;
+      const mdns = serial.includes('._adb-tls-connect.') ? ' (found by mDNS)' : '';
+      const shown =
+        /^emulator-\d+$/.test(serial) || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)
+          ? serial
+          : `<device ${i + 1}>${port ? `:${port}` : ''}${mdns}`;
+      return [shown, ...rest].join(' ');
     })
     .join('; ');
 }
 
-export function interfaceLines(): string[] {
-  const out: string[] = [];
+export function networkInterfaces(): NetInterface[] {
+  const out: NetInterface[] = [];
   for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
     for (const a of addrs ?? []) {
       if (a.family !== 'IPv4' || a.internal) continue;
-      out.push(`${name} ${a.cidr ?? a.address}`);
+      const prefix = Number(a.cidr?.split('/')[1] ?? 32);
+      out.push({ name, address: a.address, prefix });
     }
   }
   return out;

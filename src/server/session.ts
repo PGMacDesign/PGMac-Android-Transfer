@@ -93,6 +93,10 @@ export class SessionManager {
   /** Why the latest reconnect attempt's `adb connect` failed, shown if reconnecting gives up. */
   private reconnectError: string | null = null;
   private host: string | null = null;
+  /** The phone's IP address while it's on WiFi, for diagnostics. */
+  get phoneHost(): string | null {
+    return this.host;
+  }
 
   private starting = false;
   private sessionCounter = 0;

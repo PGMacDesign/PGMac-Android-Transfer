@@ -102,6 +102,31 @@ describe('PairingManager', () => {
     expect(t.session.hosts).toEqual([]);
   });
 
+  it('cuts a typed code out of an adb error that echoes it, in the snapshot and the log', async () => {
+    const t = setup();
+    t.adb.result = { ok: false, error: 'Failed: rejected credential 483920' };
+    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '483920' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.pairing.snapshot()).toMatchObject({
+      status: 'error',
+      error: 'Failed: rejected credential [password]',
+    });
+    expect(t.logs.join('\n')).not.toContain('483920');
+  });
+
+  it('cuts the QR password out of an adb error that echoes it', async () => {
+    const t = setup();
+    await t.pairing.startQr();
+    const { serviceName, password } = nameFromSvgRequest(t.pairing);
+    t.adb.result = { ok: false, error: `Failed: bad password ${password}` };
+    t.adb.services = [{ instance: serviceName, kind: 'pairing', host: '10.0.0.2', port: 41827 }];
+    await vi.advanceTimersByTimeAsync(150);
+    const snap = t.pairing.snapshot();
+    expect(snap?.status).toBe('error');
+    expect(snap?.error).not.toContain(password);
+    expect(snap?.error).toContain('[password]');
+  });
+
   it('gives adb pair a stillWanted that turns false when the attempt is cancelled or replaced', async () => {
     const t = setup();
     await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });

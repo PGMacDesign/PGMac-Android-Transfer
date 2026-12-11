@@ -70,9 +70,14 @@ export class PairingManager {
    * error text, which can echo the command line it was given.
    */
   private log(a: Attempt, message: string) {
-    const secret = a.password;
-    const text = secret ? message.split(secret).join('[password]') : message;
-    this.logLine(`[pairing ${a.snap.mode} ${a.snap.attemptId.slice(0, 8)}] ${text}`);
+    this.logLine(
+      `[pairing ${a.snap.mode} ${a.snap.attemptId.slice(0, 8)}] ${this.redact(a, message)}`,
+    );
+  }
+
+  /** Cuts the attempt's code or password out of text adb produced, which can echo it. */
+  private redact(a: Attempt, text: string): string {
+    return a.password ? text.split(a.password).join('[password]') : text;
   }
 
   snapshot(): PairingSnapshot | null {
@@ -89,6 +94,8 @@ export class PairingManager {
 
   private update(a: Attempt, patch: Partial<PairingSnapshot>) {
     if (!this.isLive(a)) return;
+    // The error is shown in the pairing window and copied into diagnostics.
+    if (patch.error) patch = { ...patch, error: this.redact(a, patch.error) };
     Object.assign(a.snap, patch);
     this.emit();
   }

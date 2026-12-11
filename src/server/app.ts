@@ -19,8 +19,8 @@ import {
   EventLog,
   describeOs,
   describeRuntime,
-  interfaceLines,
   maskDeviceList,
+  networkInterfaces,
   renderDiagnostics,
   traceLine,
 } from './diagnostics.ts';
@@ -169,9 +169,12 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   // Pairing and connection history for Copy diagnostics; it also goes to stdout, which the
   // desktop app writes to its log file.
   const events = new EventLog();
+  // adb's output is written here, and an adb wrapper could print the environment it was given.
+  const scrub = (text: string) => (opts.token ? text.split(opts.token).join('[hidden]') : text);
   const logEvent = (line: string) => {
-    console.log(line);
-    events.add(line);
+    const safe = scrub(line);
+    console.log(safe);
+    events.add(safe);
   };
   adb.onTrace = (e) => logEvent(traceLine(e));
   adb.bin = await findAdb();
@@ -339,41 +342,52 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   server.get('/api/diagnostics', async () => {
     // Taken first: the checks below are adb commands and would add their own lines.
     const recent = events.lines();
-    const check = async (args: string[]) => {
+    const oneLine = (t: string) => t.trim().replace(/\s*\n\s*/g, ' | ');
+    // Undefined when adb isn't found, otherwise adb's answer or how it failed.
+    const ask = async (args: string[], read: (stdout: string) => string) => {
       if (!adb.bin) return null;
-      const r = await adb.exec(args, { timeoutMs: 5000 }).catch(() => null);
-      if (!r) return 'failed to run';
-      return `${r.stdout}\n${r.stderr}`.trim().replace(/\s*\n\s*/g, ' | ') || '(no output)';
+      const r = await adb.exec(args, { timeoutMs: 5000 }).catch((e: Error) => e);
+      if (r instanceof Error) return `failed to run: ${r.message}`;
+      if (r.timedOut) return 'timed out';
+      if (r.code !== 0) return `failed (exit ${r.code}): ${oneLine(r.stderr || r.stdout)}`;
+      return read(r.stdout + (r.stderr ? `\n${r.stderr}` : ''));
     };
-    const devices = adb.bin
-      ? await adb
-          .exec(['devices', '-l'], { timeoutMs: 5000 })
-          .then((r) => maskDeviceList(r.stdout))
-          .catch(() => 'failed to run')
-      : null;
     const s = session.snapshot();
     const p = pairing.snapshot();
+    // Side by side: each can take seconds when adb is stuck.
+    const [osName, mdnsCheck, devices] = await Promise.all([
+      describeOs(),
+      ask(['mdns', 'check'], (o) => oneLine(o) || '(no output)'),
+      ask(['devices', '-l'], maskDeviceList),
+    ]);
     const text = renderDiagnostics({
       generatedAt: new Date(),
       appVersion: await appVersion,
       runtime: describeRuntime(),
-      os: await describeOs(),
+      os: osName,
       home: opts.home,
       adb: {
         path: adbStatus.path,
+        source: store.adbPath ? 'settings' : opts.config.adbPath ? 'ADB_PATH' : 'automatic',
         version: adbStatus.version,
-        mdnsCheck: await check(['mdns', 'check']),
+        mdnsCheck,
         devices,
       },
-      session: { state: s.state, transport: s.device?.transport ?? null, error: s.error },
+      session: {
+        state: s.state,
+        transport: s.device?.transport ?? null,
+        host: session.phoneHost,
+        error: s.error,
+      },
       pairing: p ? { mode: p.mode, status: p.status, error: p.error } : null,
       settings: {
         defaultDeviceIp: effective().defaultDeviceIp,
-        adbPath: store.adbPath,
         maxConcurrent: queue.maxConcurrent,
       },
-      interfaces: interfaceLines(),
+      interfaces: networkInterfaces(),
       events: recent,
+      secrets: opts.token ? [opts.token] : [],
+      user: path.basename(opts.home),
     });
     return { text };
   });

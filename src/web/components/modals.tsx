@@ -698,19 +698,21 @@ export function DiagnosticsModal({
   const [error, setError] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  // Collected once per opening: the parent re-renders on every server update, each time with a
-  // new `load` function.
-  const loadOnce = useRef(load);
+  // Collected once per opening: the parent re-renders on every server update with a new `load`,
+  // and Strict Mode runs the effect twice, so the request is started once and kept.
+  const loading = useRef<Promise<string> | null>(null);
 
   useEffect(() => {
     let live = true;
-    loadOnce.current().then(
+    loading.current ??= load();
+    loading.current.then(
       (t) => live && setText(t),
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening, see above
   }, []);
 
   const copy = async () => {
@@ -768,15 +770,11 @@ export function DiagnosticsModal({
           </div>
         ) : null}
         <div className="row-end">
-          <button className="btn" onClick={onClose}>
+          {/* Close takes focus: Copy is disabled while the report loads. */}
+          <button className="btn" onClick={onClose} autoFocus>
             Close
           </button>
-          <button
-            className="btn primary"
-            onClick={() => void copy()}
-            disabled={text === null}
-            autoFocus
-          >
+          <button className="btn primary" onClick={() => void copy()} disabled={text === null}>
             Copy
           </button>
         </div>
