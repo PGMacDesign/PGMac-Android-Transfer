@@ -97,8 +97,13 @@ function refuseUnsafeEnv() {
     process.env[name] ??
     process.env[`npm_config_${name.toLowerCase()}`] ??
     process.env[`npm_package_config_${name.toLowerCase()}`];
-  const off = (v: string | undefined) => v === undefined || v === '' || v === '0' || v === 'false';
-  const unsafe = ['SELENIUM_REMOTE_URL', 'PWDEBUG'].filter((k) => !off(fromEnv(k)));
+  // Any non-empty Selenium URL is used as one; debug mode has off values.
+  const remote = fromEnv('SELENIUM_REMOTE_URL');
+  const debug = fromEnv('PWDEBUG');
+  const unsafe = [
+    ...(remote ? ['SELENIUM_REMOTE_URL'] : []),
+    ...(debug && debug !== '0' && debug !== 'false' ? ['PWDEBUG'] : []),
+  ];
   if (unsafe.length) {
     throw new Error(
       `Unset ${unsafe.join(', ')} to take screenshots: they send the page elsewhere or open a window.`,
