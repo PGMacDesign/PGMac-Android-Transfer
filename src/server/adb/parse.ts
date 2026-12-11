@@ -183,6 +183,9 @@ export const ADB_BLOCKED_ERROR =
 
 const NO_ROUTE = /no route to host/i;
 
+/** Whether adb's output reports "No route to host". */
+export const isNoRoute = (out: string): boolean => NO_ROUTE.test(out);
+
 // "No route to host" on every LAN address means the Local Network block only on macOS. On Linux
 // it means the phone isn't reachable, which the generic unreachable handling already covers.
 const lanBlocked = (out: string, platform: Platform): boolean =>

@@ -3,7 +3,9 @@ import { access, constants } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { bonjourAvailable, bonjourServices } from './bonjour.ts';
+import { retryOnNoRoute } from './retry.ts';
 import {
+  isNoRoute,
   parseBattery,
   parseConnectOutcome,
   parseDevices,
@@ -15,6 +17,7 @@ import {
   type MdnsService,
 } from './parse.ts';
 import type { BatteryInfo, StorageInfo } from '../../shared/protocol.ts';
+import { currentPlatform } from '../platform.ts';
 
 export interface ExecResult {
   code: number | null;
@@ -189,18 +192,40 @@ export class Adb {
     return [...fromAdb, ...fromBonjour.filter((s) => !seen.has(`${s.kind}:${s.instance}`))];
   }
 
-  async connect(addr: string, timeoutMs = 15_000): Promise<ConnectResult> {
-    const r = await this.exec(['connect', addr], { timeoutMs });
-    return parseConnectOutcome(r.stdout + r.stderr);
+  /**
+   * `retry` retries on Linux after "No route to host" (see `retryOnNoRoute`). Callers with their
+   * own retry timing (a guessed address, the reconnect loop) leave it off.
+   */
+  async connect(
+    addr: string,
+    timeoutMs = 15_000,
+    retry?: { stillWanted?: () => boolean },
+  ): Promise<ConnectResult> {
+    const once = async () => {
+      const r = await this.exec(['connect', addr], { timeoutMs });
+      const out = r.stdout + r.stderr;
+      const value = parseConnectOutcome(out);
+      return { value, noRoute: !value.ok && isNoRoute(out) };
+    };
+    if (!retry) return (await once()).value;
+    return retryOnNoRoute(once, { platform: currentPlatform(), stillWanted: retry.stillWanted });
   }
 
   async disconnect(serial: string): Promise<void> {
     await this.exec(['disconnect', serial], { timeoutMs: 5000 }).catch(() => undefined);
   }
 
-  async pair(addr: string, code: string) {
-    const r = await this.exec(['pair', addr, code], { timeoutMs: 30_000 });
-    return parsePairResult(r.stdout + '\n' + r.stderr);
+  /** Retries on Linux after "No route to host" while `stillWanted` holds (see `retryOnNoRoute`). */
+  async pair(addr: string, code: string, stillWanted?: () => boolean) {
+    return retryOnNoRoute(
+      async () => {
+        const r = await this.exec(['pair', addr, code], { timeoutMs: 30_000 });
+        const out = r.stdout + '\n' + r.stderr;
+        const value = parsePairResult(out);
+        return { value, noRoute: !value.ok && isNoRoute(out) };
+      },
+      { platform: currentPlatform(), stillWanted },
+    );
   }
 
   async getState(serial: string, timeoutMs = 2500): Promise<string | null> {

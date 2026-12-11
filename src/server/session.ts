@@ -17,7 +17,11 @@ import type {
 export interface SessionAdb {
   devices(): Promise<AttachedDevice[]>;
   mdnsServices(): Promise<MdnsService[]>;
-  connect(addr: string, timeoutMs?: number): Promise<ConnectResult>;
+  connect(
+    addr: string,
+    timeoutMs?: number,
+    retry?: { stillWanted?: () => boolean },
+  ): Promise<ConnectResult>;
   disconnect(serial: string): Promise<void>;
   getState(serial: string, timeoutMs?: number): Promise<string | null>;
   getprop(serial: string, key: string): Promise<string>;
@@ -273,7 +277,9 @@ export class SessionManager {
     try {
       let serial = target.serial;
       if (!serial && target.connectAddr) {
-        const res = await this.deps.adb.connect(target.connectAddr);
+        const res = await this.deps.adb.connect(target.connectAddr, undefined, {
+          stillWanted: () => gen === this.gen,
+        });
         if (!res.ok)
           throw new Error(
             res.error ??
