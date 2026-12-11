@@ -8,12 +8,12 @@ import type { PairCodeRequest, PairingSnapshot, SessionSnapshot } from '../share
 export interface PairingAdb {
   mdnsServices(): Promise<MdnsService[]>;
   /** Whether this adb can pair at all; if not, the attempt fails at once with the reason. */
-  supportsPair?(): Promise<{ ok: true } | { ok: false; error: string }>;
+  supportsPair?(): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }>;
   pair(
     addr: string,
     code: string,
     stillWanted?: () => boolean,
-  ): Promise<{ ok: true } | { ok: false; error: string }>;
+  ): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }>;
 }
 
 export interface PairingSession {
@@ -130,7 +130,7 @@ export class PairingManager {
     const ticket = this.starts;
     const check = await this.checkAdb();
     if (ticket !== this.starts) return this.superseded('qr');
-    if (!check.ok) return this.failAtOnce('qr', check.error);
+    if (!check.ok) return this.failAtOnce('qr', check.error, check.tooOld === true);
     const serviceName = `studio-${randomToken(10)}`;
     const password = randomToken(12);
     const qrSvg = await QRCode.toString(`WIFI:T:ADB;S:${serviceName};P:${password};;`, {
@@ -161,7 +161,7 @@ export class PairingManager {
     return { ...a.snap };
   }
 
-  private checkAdb(): Promise<{ ok: true } | { ok: false; error: string }> {
+  private checkAdb(): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }> {
     return this.deps.adb.supportsPair?.() ?? Promise.resolve({ ok: true });
   }
 
@@ -184,7 +184,11 @@ export class PairingManager {
   }
 
   /** An attempt that ends as soon as it starts, because this adb can't pair. */
-  private failAtOnce(mode: PairingSnapshot['mode'], error: string): PairingSnapshot {
+  private failAtOnce(
+    mode: PairingSnapshot['mode'],
+    error: string,
+    needsNewerAdb: boolean,
+  ): PairingSnapshot {
     const a: Attempt = {
       snap: {
         attemptId: randomUUID(),
@@ -194,6 +198,7 @@ export class PairingManager {
         expiresAt: this.now(),
         error,
         deviceName: null,
+        needsNewerAdb,
       },
       serviceName: null,
       password: null,
@@ -252,7 +257,7 @@ export class PairingManager {
     const ticket = this.starts;
     const check = await this.checkAdb();
     if (ticket !== this.starts) return this.superseded('code');
-    if (!check.ok) return this.failAtOnce('code', check.error);
+    if (!check.ok) return this.failAtOnce('code', check.error, check.tooOld === true);
     const a: Attempt = {
       snap: {
         attemptId: randomUUID(),
@@ -282,7 +287,11 @@ export class PairingManager {
     if (!this.isLive(a)) return;
     if (!res.ok) {
       this.log(a, `adb pair ${endpoint(host, port)} failed: ${res.error}`);
-      this.update(a, { status: 'error', error: res.error });
+      this.update(a, {
+        status: 'error',
+        error: res.error,
+        needsNewerAdb: 'tooOld' in res && res.tooOld === true,
+      });
       return;
     }
     this.log(a, `adb pair ${endpoint(host, port)} succeeded`);

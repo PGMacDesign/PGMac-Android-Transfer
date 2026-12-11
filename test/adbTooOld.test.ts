@@ -52,13 +52,21 @@ describe('an adb without the pair command', () => {
     ]) {
       expect(noPairCommand(out)).toBe(false);
     }
-    expect(parsePairResult(OLD, 'linux')).toEqual({ ok: false, error: ADB_TOO_OLD_ERROR });
+    expect(parsePairResult(OLD, 'linux')).toEqual({
+      ok: false,
+      error: ADB_TOO_OLD_ERROR,
+      tooOld: true,
+    });
   });
 
   it('is detected by running adb pair with no arguments', async () => {
     const old = adbWith(printing(OLD));
     old.adb.platform = 'linux';
-    expect(await old.adb.supportsPair()).toEqual({ ok: false, error: ADB_TOO_OLD_ERROR });
+    expect(await old.adb.supportsPair()).toEqual({
+      ok: false,
+      error: ADB_TOO_OLD_ERROR,
+      tooOld: true,
+    });
     expect(old.calls).toEqual([['pair']]);
     expect(await adbWith(printing(NEW)).adb.supportsPair()).toEqual({ ok: true });
     // Without adb there's nothing to judge; other checks report it missing.
@@ -101,11 +109,12 @@ describe('an adb without the pair command', () => {
   });
 });
 
-type Check = { ok: true } | { ok: false; error: string };
+type Check = { ok: true } | { ok: false; error: string; tooOld?: true };
 
 class FakeAdb implements PairingAdb {
   check: () => Promise<Check> = async () => ({ ok: true });
   pairs: string[] = [];
+  pairResult: { ok: true } | { ok: false; error: string; tooOld?: true } = { ok: true };
   mdnsCalls = 0;
   supportsPair() {
     return this.check();
@@ -116,7 +125,7 @@ class FakeAdb implements PairingAdb {
   }
   async pair(addr: string) {
     this.pairs.push(addr);
-    return { ok: true as const };
+    return this.pairResult;
   }
 }
 
@@ -166,6 +175,31 @@ describe('pairing with an adb that has no pair command', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.adb.mdnsCalls).toBe(0);
     expect(t.logs.join('\n')).toContain("Can't pair with this adb");
+  });
+
+  it('marks a too-old adb as fixable by a newer one, and other failures not', async () => {
+    const t = setup();
+    t.adb.check = async () => ({ ok: false, error: ADB_TOO_OLD_ERROR, tooOld: true });
+    expect((await t.pairing.startQr()).needsNewerAdb).toBe(true);
+    t.adb.check = async () => ({ ok: false, error: 'Could not run adb: spawn ENOENT' });
+    expect((await t.pairing.startQr()).needsNewerAdb).toBe(false);
+  });
+
+  it('marks a code attempt fixable by a newer adb, from the check or from adb pair itself', async () => {
+    const t = setup();
+    t.adb.check = async () => ({ ok: false, error: ADB_TOO_OLD_ERROR, tooOld: true });
+    expect((await t.pairing.pairWithCode(CODE)).needsNewerAdb).toBe(true);
+    // The check passed but adb pair still answered that it has no pair command.
+    t.adb.check = async () => ({ ok: true });
+    t.adb.pairResult = { ok: false, error: ADB_TOO_OLD_ERROR, tooOld: true };
+    await t.pairing.pairWithCode(CODE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.pairing.snapshot()).toMatchObject({ status: 'error', needsNewerAdb: true });
+    // Any other pairing failure doesn't offer a newer adb.
+    t.adb.pairResult = { ok: false, error: 'Wrong code.' };
+    await t.pairing.pairWithCode(CODE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.pairing.snapshot()).toMatchObject({ status: 'error', needsNewerAdb: false });
   });
 
   it('fails a code attempt at once without running adb pair', async () => {

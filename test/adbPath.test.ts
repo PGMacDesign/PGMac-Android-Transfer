@@ -7,11 +7,12 @@ import { adbCandidates, HOMEBREW_BINS, resolveAdbPath } from '../src/server/adb/
 const LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 
 describe('adbCandidates', () => {
-  it('orders explicit, PATH, Homebrew, ANDROID_HOME, ANDROID_SDK_ROOT, then the SDK folders', () => {
+  it('orders explicit, PATH, Homebrew, ANDROID_HOME, ANDROID_SDK_ROOT, the SDK folders, then the app download', () => {
     const list = adbCandidates('/explicit/adb', {
       env: { PATH: '/p1:/p2', ANDROID_HOME: '/ah', ANDROID_SDK_ROOT: '/asr' },
       home: '/home/u',
       fixedBins: ['/brew1', '/brew2'],
+      appDownload: true,
     });
     expect(list).toEqual([
       '/explicit/adb',
@@ -23,7 +24,13 @@ describe('adbCandidates', () => {
       '/asr/platform-tools/adb',
       '/home/u/Library/Android/sdk/platform-tools/adb',
       '/home/u/Android/Sdk/platform-tools/adb',
+      '/home/u/.local/share/pgmac-android-transfer/platform-tools-37.0.3/adb',
     ]);
+  });
+
+  it('leaves out the app download folder where the app does not download adb', () => {
+    const list = adbCandidates(undefined, { env: {}, home: '/home/u', appDownload: false });
+    expect(list.some((c) => c.includes('pgmac-android-transfer'))).toBe(false);
   });
 
   it('checks the Homebrew bin folders by default', () => {

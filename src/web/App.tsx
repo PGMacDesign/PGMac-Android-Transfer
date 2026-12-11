@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AdbStatus,
   Candidate,
   ConflictDecision,
   PairCodeRequest,
@@ -214,6 +215,9 @@ function Workspace() {
       startQr();
     }
   };
+
+  const adbInstalled = (s: AdbStatus) =>
+    showToast(`Installed Google’s platform tools${s.version ? ` (adb ${s.version})` : ''}.`, 'ok');
 
   const submitCode = async (req: PairCodeRequest) => {
     try {
@@ -549,6 +553,9 @@ function Workspace() {
       {!adbFound ? (
         <AdbMissing
           platform={platform}
+          download={snap.adb.download}
+          onInstall={api.installPlatformTools}
+          onInstalled={adbInstalled}
           onCheck={async () => {
             try {
               const r = await api.recheckAdb();
@@ -631,6 +638,9 @@ function Workspace() {
           onRetryQr={startQr}
           onSubmitCode={submitCode}
           onClose={closeModal}
+          download={snap.adb.download}
+          onInstallAdb={api.installPlatformTools}
+          onAdbInstalled={adbInstalled}
         />
       ) : null}
       {modal?.kind === 'conflict' ? (

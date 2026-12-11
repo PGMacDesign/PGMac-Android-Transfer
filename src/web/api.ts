@@ -71,6 +71,7 @@ const PAGE_ID = crypto.randomUUID();
 
 export const api = {
   recheckAdb: () => post<AdbStatus>('/api/adb/recheck'),
+  installPlatformTools: () => post<AdbStatus>('/api/adb/platform-tools', { acceptLicense: true }),
 
   startSession: () => post<StartSessionResponse>('/api/session/start'),
   connect: (id: string) => post<SessionSnapshot>('/api/session/connect', { id }),

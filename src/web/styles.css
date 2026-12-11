@@ -1642,6 +1642,10 @@ a {
   color: var(--red-ink);
   font-weight: 500;
 }
+.pair-status.ok {
+  color: var(--green-ink);
+  font-weight: 500;
+}
 .pair-code {
   display: flex;
   flex-direction: column;
@@ -1986,4 +1990,26 @@ a {
   background: var(--code-bg);
   padding: 1px 5px;
   border-radius: 4px;
+}
+
+.download-adb {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 6px 0 4px;
+}
+.download-adb.confirm {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.download-adb .row-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.download-adb p {
+  margin: 0;
+  line-height: 1.45;
 }

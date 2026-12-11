@@ -1,3 +1,4 @@
+import { platformToolsAvailable, platformToolsDir } from '../platformTools.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, constants } from 'node:fs/promises';
 import os from 'node:os';
@@ -57,6 +58,8 @@ export interface AdbSearch {
   home?: string;
   /** Fixed install folders holding `adb`, checked after PATH. */
   fixedBins?: string[];
+  /** Whether to include the app's own platform tools download; defaults to Linux x64. */
+  appDownload?: boolean;
 }
 
 // A Dock or Finder launch gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), which misses
@@ -65,7 +68,8 @@ export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 /**
  * Lists adb candidates in priority order: the explicit path, PATH, Homebrew, $ANDROID_HOME and
- * $ANDROID_SDK_ROOT, then the default SDK locations.
+ * $ANDROID_SDK_ROOT, the default SDK locations, then (Linux x64) the app's own platform tools
+ * download.
  */
 export function adbCandidates(explicit: string | undefined, search: AdbSearch = {}): string[] {
   const env = search.env ?? process.env;
@@ -82,6 +86,9 @@ export function adbCandidates(explicit: string | undefined, search: AdbSearch = 
   }
   candidates.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
   candidates.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
+  if (search.appDownload ?? platformToolsAvailable()) {
+    candidates.push(path.join(platformToolsDir(env, home), 'adb'));
+  }
   return candidates;
 }
 
@@ -294,7 +301,7 @@ export class Adb {
    * time rather than remembered: the user can replace adb at the same path. Running `adb pair`
    * with no arguments only prints usage, or "unknown command" on an old adb.
    */
-  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string }> {
+  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }> {
     if (!this.bin) return { ok: true };
     // Bounded on its own too: a wrapper's child can hold adb's output open past the kill.
     const deadline = new Promise<'late'>((resolve) =>
@@ -313,7 +320,7 @@ export class Adb {
       return { ok: false, error: `Could not run adb (exit ${r.code})${said ? `: ${said}` : ''}` };
     }
     return noPairCommand(`${r.stdout}\n${r.stderr}`)
-      ? { ok: false, error: adbTooOldError(this.platform) }
+      ? { ok: false, error: adbTooOldError(this.platform), tooOld: true }
       : { ok: true };
   }
 
