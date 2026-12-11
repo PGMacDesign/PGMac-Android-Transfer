@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import os from 'node:os';
 import type { AdbTraceEntry } from './adb/adb.ts';
 
@@ -163,7 +164,8 @@ export function renderDiagnostics(d: DiagnosticsInput): string {
   text = maskDiagnostics(text, d.home);
   if (d.user.length > 1) {
     const name = d.user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    text = text.replace(new RegExp(`\\b${name}\\b`, 'g'), '<user>');
+    // Only where it's the account (adb's "user <name>", a path segment), not inside other words.
+    text = text.replace(new RegExp(`(?<=\\buser |/)${name}(?![\\w-])`, 'g'), '<user>');
   }
   return text + '\n';
 }
@@ -181,11 +183,16 @@ export function maskDiagnostics(text: string, home: string): string {
     a === '127' ? m : `${a}.${b}.${c}.x`,
   );
   // Bracketed, as adb writes an IPv6 address with a port.
-  out = out.replace(/\[[0-9A-Fa-f:.%\w]*:[0-9A-Fa-f:.%\w]*\]/g, '[ipv6]');
-  // Bare: two or more colons with "::" or a hex letter, which times like 17:55:54 never have.
-  out = out.replace(/(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![\w:])/g, (m) =>
-    m.includes('::') || /[a-fA-F]/.test(m) ? '<ipv6>' : m,
+  out = out.replace(/\[([^\]\s]+)\]/g, (m, inner: string) =>
+    isIP(inner.replace(/%.*$/, '')) === 6 ? '[ipv6]' : m,
   );
+  // Bare: two or more colons with "::" or a hex letter, which times like 17:55:54 never have.
+  // A trailing number may be the port the app added (host:port), so it stays visible.
+  out = out.replace(/(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![\w:])/g, (m) => {
+    if (!m.includes('::') && !/[a-fA-F]/.test(m)) return m;
+    const port = /:(\d{2,5})$/.exec(m)?.[1];
+    return port ? `<ipv6>:${port}` : '<ipv6>';
+  });
   out = out.replace(/\b[\w-]+\.local\b/g, '<host>.local');
   // adb's mDNS names embed the serial: adb-<serial>-<random>.
   out = out.replace(/\badb-[A-Za-z0-9]+-([A-Za-z0-9]+)\b/g, 'adb-<serial>-$1');

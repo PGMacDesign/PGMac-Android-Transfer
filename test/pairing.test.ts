@@ -130,6 +130,25 @@ describe('PairingManager', () => {
     expect(pairing.snapshot()?.error).toBe('Failed: API_TOKEN=[hidden]');
   });
 
+  it('scrubs other secrets out of the device name it shows after pairing', async () => {
+    const { hub } = recordingHub();
+    const session = new FakeSession();
+    session.connectAfterPairing = async (host: string) => {
+      session.hosts.push(host);
+      return { device: { model: 'Pixel API_TOKEN=tok-xyz' } } as SessionSnapshot;
+    };
+    const pairing = new PairingManager({
+      adb: new FakeAdb(),
+      hub,
+      session,
+      log: () => undefined,
+      scrub: (t) => t.split('tok-xyz').join('[hidden]'),
+    });
+    await pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.snapshot()?.deviceName).toBe('Pixel API_TOKEN=[hidden]');
+  });
+
   it('cuts the QR password out of an adb error that echoes it', async () => {
     const t = setup();
     await t.pairing.startQr();

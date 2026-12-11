@@ -108,6 +108,12 @@ describe('masking', () => {
     );
   });
 
+  it('keeps bracketed text that is not an IPv6 address, and the port after a bare one', () => {
+    expect(
+      maskDiagnostics('[17:55:54] [transport.cpp:123] [fe80::1%en0]:5555 fd12::42:5555', '/h'),
+    ).toBe('[17:55:54] [transport.cpp:123] [ipv6]:5555 <ipv6>:5555');
+  });
+
   it('hides bare IPv6 addresses but not times', () => {
     expect(
       maskDiagnostics('2026-12-11T17:55:54.488Z pair fe80::1c2b:3aff:fe4d:5e6f%en0 at 17:55', '/h'),
@@ -268,6 +274,20 @@ describe('renderDiagnostics', () => {
     });
     expect(text).toContain('user <user> is not in the plugdev group');
     expect(text).not.toMatch(/\balice\b/);
+  });
+
+  it('leaves the account name inside other words, such as a package name', () => {
+    const text = renderDiagnostics({
+      ...input,
+      user: 'android',
+      adb: {
+        ...input.adb,
+        devices:
+          'user android is not in the plugdev group; install android-sdk-platform-tools-common',
+      },
+    });
+    expect(text).toContain('user <user> is not in the plugdev group');
+    expect(text).toContain('android-sdk-platform-tools-common');
   });
 
   it('says plainly when there is nothing to report', () => {

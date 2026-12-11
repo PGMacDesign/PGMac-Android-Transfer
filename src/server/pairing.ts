@@ -99,6 +99,8 @@ export class PairingManager {
     if (!this.isLive(a)) return;
     // The error is shown in the pairing window and copied into diagnostics.
     if (patch.error) patch = { ...patch, error: this.redact(a, patch.error) };
+    // adb's text too: the model name comes from the phone through adb.
+    if (patch.deviceName) patch = { ...patch, deviceName: this.redact(a, patch.deviceName) };
     Object.assign(a.snap, patch);
     this.emit();
   }
