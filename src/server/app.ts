@@ -356,6 +356,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       return read(r.stdout);
     };
     const s = session.snapshot();
+    const phoneHost = session.phoneHost;
     const p = pairing.snapshot();
     // Side by side: each can take seconds when adb is stuck.
     const [osName, mdnsCheck, devices] = await Promise.all([
@@ -371,7 +372,14 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       home: opts.home,
       adb: {
         path: adbStatus.path,
-        source: store.adbPath ? 'settings' : opts.config.adbPath ? 'ADB_PATH' : 'automatic',
+        // Where the adb in use came from: a configured path that isn't executable falls back
+        // to discovery.
+        source:
+          adbStatus.path && adbStatus.path === store.adbPath
+            ? 'settings'
+            : adbStatus.path && adbStatus.path === opts.config.adbPath
+              ? 'ADB_PATH'
+              : 'automatic',
         version: adbStatus.version,
         mdnsCheck,
         devices,
@@ -379,7 +387,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       session: {
         state: s.state,
         transport: s.device?.transport ?? null,
-        host: session.phoneHost,
+        host: phoneHost,
         error: s.error,
       },
       pairing: p ? { mode: p.mode, status: p.status, error: p.error } : null,

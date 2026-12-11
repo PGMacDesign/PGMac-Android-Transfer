@@ -19,6 +19,10 @@ export interface PairingSession {
   connectAfterPairing(host: string, stillWanted: () => boolean): Promise<SessionSnapshot>;
 }
 
+/** host:port for log lines, bracketing an IPv6 host as adb does, so the port reads apart. */
+const endpoint = (host: string, port: number) =>
+  host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
+
 export interface PairingDeps {
   adb: PairingAdb;
   hub: Hub;
@@ -173,7 +177,7 @@ export class PairingManager {
       this.schedulePoll(a);
       return;
     }
-    this.log(a, `Found ${svc.instance} at ${svc.host}:${svc.port}`);
+    this.log(a, `Found ${svc.instance} at ${endpoint(svc.host, svc.port)}`);
     this.update(a, { status: 'pairing' });
     await this.pairAndConnect(a, svc.host, svc.port, a.password!);
   }
@@ -205,7 +209,7 @@ export class PairingManager {
       pairingSeen: 0,
     };
     this.current = a;
-    this.log(a, `Code attempt started for ${host}:${port}`);
+    this.log(a, `Code attempt started for ${endpoint(host, port)}`);
     this.emit();
     void this.pairAndConnect(a, host, port, code);
     return { ...a.snap };
@@ -217,11 +221,11 @@ export class PairingManager {
       .catch((err: Error) => ({ ok: false as const, error: err.message }));
     if (!this.isLive(a)) return;
     if (!res.ok) {
-      this.log(a, `adb pair ${host}:${port} failed: ${res.error}`);
+      this.log(a, `adb pair ${endpoint(host, port)} failed: ${res.error}`);
       this.update(a, { status: 'error', error: res.error });
       return;
     }
-    this.log(a, `adb pair ${host}:${port} succeeded`);
+    this.log(a, `adb pair ${endpoint(host, port)} succeeded`);
     this.update(a, { status: 'success' });
     if (this.deps.session.isConnected()) {
       this.log(a, 'A session is already connected, so not connecting to the paired device');

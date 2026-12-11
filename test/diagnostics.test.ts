@@ -58,7 +58,7 @@ describe('adb tracing', () => {
     const stdout = `${'x'.repeat(390)}${token}${'y'.repeat(50)}`;
     const e = traceEntry(['version'], result(stdout), 3, [token]);
     expect(e.output).not.toContain(token.slice(0, 10));
-    expect(e.output).toContain('[code]');
+    expect(e.output).toContain('[hidden]');
   });
 
   it('traces pair, connect and adb checks with their timing, and nothing polled or on the device', async () => {
@@ -108,10 +108,12 @@ describe('masking', () => {
     );
   });
 
-  it('keeps bracketed text that is not an IPv6 address, and the port after a bare one', () => {
+  it('keeps bracketed text that is not an IPv6 address, and masks a bare one whole', () => {
     expect(
       maskDiagnostics('[17:55:54] [transport.cpp:123] [fe80::1%en0]:5555 fd12::42:5555', '/h'),
-    ).toBe('[17:55:54] [transport.cpp:123] [ipv6]:5555 <ipv6>:5555');
+    ).toBe('[17:55:54] [transport.cpp:123] [ipv6]:5555 <ipv6>');
+    // No part of a bare address is kept as if it were a port.
+    expect(maskDiagnostics('connect fd12::42', '/h')).toBe('connect <ipv6>');
   });
 
   it('hides bare IPv6 addresses but not times', () => {

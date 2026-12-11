@@ -133,10 +133,13 @@ export function traceEntry(
   hidden: string[] = [],
 ): AdbTraceEntry {
   const code = args[0] === 'pair' ? args[2] : undefined;
-  const secrets = [...(code ? [code] : []), ...hidden].filter(Boolean);
+  const secrets: [string, string][] = [
+    ...(code ? [[code, '[code]'] as [string, string]] : []),
+    ...hidden.filter(Boolean).map((v): [string, string] => [v, '[hidden]']),
+  ];
   // Applied to every argument and to the whole output before it's shortened, so a secret
   // pasted into another field or straddling the cut still disappears.
-  const hide = (t: string) => secrets.reduce((s, v) => s.split(v).join('[code]'), t);
+  const hide = (t: string) => secrets.reduce((s, [v, label]) => s.split(v).join(label), t);
   const output = hide(`${r.stdout}\n${r.stderr}`.trim().replace(/\s*\n\s*/g, ' | '));
   return {
     args: args.map(hide),

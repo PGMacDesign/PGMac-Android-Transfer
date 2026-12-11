@@ -187,12 +187,11 @@ export function maskDiagnostics(text: string, home: string): string {
     isIP(inner.replace(/%.*$/, '')) === 6 ? '[ipv6]' : m,
   );
   // Bare: two or more colons with "::" or a hex letter, which times like 17:55:54 never have.
-  // A trailing number may be the port the app added (host:port), so it stays visible.
-  out = out.replace(/(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![\w:])/g, (m) => {
-    if (!m.includes('::') && !/[a-fA-F]/.test(m)) return m;
-    const port = /:(\d{2,5})$/.exec(m)?.[1];
-    return port ? `<ipv6>:${port}` : '<ipv6>';
-  });
+  // Whole: a trailing number can't be told from the address's last part. The pairing log
+  // brackets IPv6 hosts ([addr]:port), so its ports survive the bracketed rule above.
+  out = out.replace(/(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![\w:])/g, (m) =>
+    m.includes('::') || /[a-fA-F]/.test(m) ? '<ipv6>' : m,
+  );
   out = out.replace(/\b[\w-]+\.local\b/g, '<host>.local');
   // adb's mDNS names embed the serial: adb-<serial>-<random>.
   out = out.replace(/\badb-[A-Za-z0-9]+-([A-Za-z0-9]+)\b/g, 'adb-<serial>-$1');
