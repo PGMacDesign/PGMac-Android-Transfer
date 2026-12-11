@@ -300,7 +300,7 @@ describe('packaging config', () => {
     expect(pkg.homepage).toBe('https://github.com/PGMacDesign/PGMac-Android-Transfer');
   });
 
-  it('ships the Linux icon at every standard hicolor size, square and from the real artwork', () => {
+  it('ships the Linux icon as a square PNG at every standard hicolor size', () => {
     const dir = path.join(root, 'build', 'icons');
     for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
       const png = readFileSync(path.join(dir, `${size}x${size}.png`));
