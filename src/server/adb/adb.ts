@@ -1,3 +1,4 @@
+import { platformToolsDir } from '../platformTools.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, constants } from 'node:fs/promises';
 import os from 'node:os';
@@ -82,6 +83,8 @@ export function adbCandidates(explicit: string | undefined, search: AdbSearch = 
   }
   candidates.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
   candidates.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
+  // Where the app's own download of Google's platform tools goes (Linux).
+  candidates.push(path.join(platformToolsDir(env, home), 'adb'));
   return candidates;
 }
 
@@ -294,7 +297,7 @@ export class Adb {
    * time rather than remembered: the user can replace adb at the same path. Running `adb pair`
    * with no arguments only prints usage, or "unknown command" on an old adb.
    */
-  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string }> {
+  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }> {
     if (!this.bin) return { ok: true };
     // Bounded on its own too: a wrapper's child can hold adb's output open past the kill.
     const deadline = new Promise<'late'>((resolve) =>
@@ -313,7 +316,7 @@ export class Adb {
       return { ok: false, error: `Could not run adb (exit ${r.code})${said ? `: ${said}` : ''}` };
     }
     return noPairCommand(`${r.stdout}\n${r.stderr}`)
-      ? { ok: false, error: adbTooOldError(this.platform) }
+      ? { ok: false, error: adbTooOldError(this.platform), tooOld: true }
       : { ok: true };
   }
 

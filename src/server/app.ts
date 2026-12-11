@@ -25,6 +25,12 @@ import {
   traceLine,
 } from './diagnostics.ts';
 import { Hub } from './hub.ts';
+import {
+  PLATFORM_TOOLS,
+  installPlatformTools,
+  platformToolsAvailable,
+  platformToolsDir,
+} from './platformTools.ts';
 import { PairingManager } from './pairing.ts';
 import { SessionManager } from './session.ts';
 import { currentPlatform, defaultDownloadsDir, defaultStagingRoot } from './platform.ts';
@@ -58,6 +64,12 @@ export interface AppOptions {
   runner?: TransferRunner;
   /** Replaces the adb wrapper (the screenshot demo's fake phone). */
   adb?: Adb;
+  /** Whether to offer downloading platform tools; defaults to Linux x64 (tests set it). */
+  offerPlatformTools?: boolean;
+  /** Where downloaded platform tools go (tests); defaults to the app's data folder. */
+  platformToolsDir?: string;
+  /** Replaces downloading and unpacking platform tools into a folder (tests). */
+  installAdb?: (dir: string) => Promise<string>;
   /** Replaces reading this computer's free space (the screenshot demo). */
   macStorage?: () => Promise<StorageInfo | null>;
   /** Overrides adb discovery (tests); gets the effective adb path setting. */
@@ -179,14 +191,28 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   adb.onTrace = (e) => logEvent(traceLine(e));
   if (opts.token) adb.traceHidden = [opts.token];
   adb.bin = await findAdb();
+  const download =
+    (opts.offerPlatformTools ?? platformToolsAvailable())
+      ? {
+          version: PLATFORM_TOOLS.version,
+          bytes: PLATFORM_TOOLS.bytes,
+          licenseUrl: PLATFORM_TOOLS.licenseUrl,
+        }
+      : null;
   let adbStatus: AdbStatus = {
     found: !!adb.bin,
     path: adb.bin,
     version: adb.bin ? await adb.version() : null,
+    download,
   };
   const refreshAdb = async () => {
     adb.bin = await findAdb();
-    adbStatus = { found: !!adb.bin, path: adb.bin, version: adb.bin ? await adb.version() : null };
+    adbStatus = {
+      found: !!adb.bin,
+      path: adb.bin,
+      version: adb.bin ? await adb.version() : null,
+      download,
+    };
     hub.emit({ type: 'adb', adb: adbStatus });
     return adbStatus;
   };
@@ -404,6 +430,25 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   });
 
   server.post('/api/adb/recheck', refreshAdb);
+
+  // One download at a time; a second request waits for the same one.
+  let installing: Promise<AdbStatus> | null = null;
+  server.post('/api/adb/platform-tools', async () => {
+    if (!download)
+      throw new HttpError(404, 'Downloading platform tools is offered on Linux x64 only.');
+    installing ??= (async () => {
+      const adbPath = await (opts.installAdb ?? installPlatformTools)(
+        opts.platformToolsDir ?? platformToolsDir(),
+      );
+      // Saved as the adb path, so an older adb earlier on PATH doesn't win.
+      await store.setAdbPath(adbPath);
+      hub.emit({ type: 'settings', settings: settings() });
+      return refreshAdb();
+    })().finally(() => {
+      installing = null;
+    });
+    return installing;
+  });
 
   const requireAdb = () => {
     if (!adb.bin)

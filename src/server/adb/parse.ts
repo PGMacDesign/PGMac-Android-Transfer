@@ -214,9 +214,9 @@ const lanBlocked = (out: string, platform: Platform): boolean =>
 export function parsePairResult(
   out: string,
   platform: Platform = currentPlatform(),
-): { ok: true } | { ok: false; error: string } {
+): { ok: true } | { ok: false; error: string; tooOld?: true } {
   if (/Successfully paired/i.test(out)) return { ok: true };
-  if (noPairCommand(out)) return { ok: false, error: adbTooOldError(platform) };
+  if (noPairCommand(out)) return { ok: false, error: adbTooOldError(platform), tooOld: true };
   if (lanBlocked(out, platform)) return { ok: false, error: ADB_BLOCKED_ERROR };
   const failed = /Failed:\s*(.+)/i.exec(out)?.[1]?.trim();
   if (failed && /password|wrong/i.test(failed)) {

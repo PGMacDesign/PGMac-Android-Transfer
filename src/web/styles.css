@@ -1987,3 +1987,20 @@ a {
   padding: 1px 5px;
   border-radius: 4px;
 }
+
+.download-adb {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 6px 0 4px;
+}
+.download-adb.confirm {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.download-adb p {
+  margin: 0;
+  line-height: 1.45;
+}

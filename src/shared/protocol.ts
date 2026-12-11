@@ -87,6 +87,8 @@ export interface PairingSnapshot {
   error: string | null;
   /** Shown on success, e.g. "Pixel 8 Pro". */
   deviceName: string | null;
+  /** The attempt failed because this adb is too old to pair; a newer one would fix it. */
+  needsNewerAdb?: boolean;
 }
 
 export interface PairCodeRequest {
@@ -231,6 +233,11 @@ export interface AdbStatus {
   found: boolean;
   path: string | null;
   version: string | null;
+  /**
+   * Google's platform tools the app can download and use, where it offers that (Linux x64).
+   * Absent elsewhere.
+   */
+  download?: { version: string; bytes: number; licenseUrl: string } | null;
 }
 
 export type Platform = 'darwin' | 'linux' | 'other';

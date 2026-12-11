@@ -18,6 +18,7 @@ import {
   settingsDialog,
   type SettingsField,
 } from '../settingsForm.ts';
+import { DownloadAdb } from './DownloadAdb.tsx';
 import { Icon, Modal, Spinner, useNow } from './ui.tsx';
 
 // ------------------------------------------------------------ searching
@@ -134,6 +135,9 @@ export function PairModal({
   onRetryQr,
   onSubmitCode,
   onClose,
+  download,
+  onInstallAdb,
+  onAdbInstalled,
 }: {
   pairing: PairingSnapshot | null;
   tab: 'qr' | 'code';
@@ -141,6 +145,9 @@ export function PairModal({
   onRetryQr: () => void;
   onSubmitCode: (req: PairCodeRequest) => Promise<void>;
   onClose: () => void;
+  download: AdbStatus['download'];
+  onInstallAdb: () => Promise<AdbStatus>;
+  onAdbInstalled: (status: AdbStatus) => void;
 }) {
   const success = pairing?.status === 'success';
   return (
@@ -193,6 +200,14 @@ export function PairModal({
                 onSubmit={onSubmitCode}
               />
             )}
+            {/* Only for an adb too old to pair: a newer one is the whole fix. */}
+            {pairing?.status === 'error' && pairing.needsNewerAdb && download ? (
+              <DownloadAdb
+                download={download}
+                install={onInstallAdb}
+                onInstalled={onAdbInstalled}
+              />
+            ) : null}
           </>
         )}
       </div>
