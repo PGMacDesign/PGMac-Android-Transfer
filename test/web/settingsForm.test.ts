@@ -85,10 +85,12 @@ describe('settings form', () => {
   });
 
   it('shows the adb in use as the placeholder only when no path is saved', () => {
-    const adb = { found: true, path: '/opt/homebrew/bin/adb', version: '35.0.2' };
+    const adb = { found: true, path: '/opt/homebrew/bin/adb', version: '35.0.2', download: null };
     expect(adbPlaceholder(settings(), adb)).toBe('/opt/homebrew/bin/adb');
     expect(adbPlaceholder(settings({ adbPath: '/a/adb' }), adb)).toBe('');
-    expect(adbPlaceholder(settings(), { found: false, path: null, version: null })).toBe('');
+    expect(
+      adbPlaceholder(settings(), { found: false, path: null, version: null, download: null }),
+    ).toBe('');
   });
 
   it('shows the environment IP as placeholder and in the hint only when no IP is saved', () => {

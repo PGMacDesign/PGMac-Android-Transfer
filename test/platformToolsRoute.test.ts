@@ -54,12 +54,29 @@ async function start(opts: { offer: boolean; installAdb?: (dir: string) => Promi
   });
   return app;
 }
-const install = (a: App) =>
-  a.server.inject({ method: 'POST', url: '/api/adb/platform-tools', headers: H });
+const install = (a: App, payload: object = { acceptLicense: true }) =>
+  a.server.inject({ method: 'POST', url: '/api/adb/platform-tools', headers: H, payload });
 const snapshot = async (a: App) =>
   (await a.server.inject({ url: '/api/snapshot', headers: H })).json() as ServerSnapshot;
 
 describe('POST /api/adb/platform-tools', () => {
+  it('refuses without the license accepted in the request, downloading nothing', async () => {
+    let calls = 0;
+    const a = await start({
+      offer: true,
+      installAdb: async (target) => {
+        calls++;
+        return fakeAdb(target);
+      },
+    });
+    for (const payload of [{}, { acceptLicense: 'yes' }, { acceptLicense: 1 }]) {
+      expect((await install(a, payload)).statusCode).toBe(400);
+    }
+    expect(calls).toBe(0);
+    expect((await install(a)).statusCode).toBe(200);
+    expect(calls).toBe(1);
+  });
+
   it("refuses to save a downloaded adb that doesn't run, keeping the setting", async () => {
     const a = await start({
       offer: true,
@@ -121,7 +138,7 @@ describe('POST /api/adb/platform-tools', () => {
       },
     });
     const r = await install(a);
-    expect(r.statusCode).toBeGreaterThanOrEqual(500);
+    expect(r.statusCode).toBe(500);
     expect(r.json()).toMatchObject({ error: expect.stringContaining('does not match') });
     expect((await snapshot(a)).settings.adbPath).toBeNull();
     const again = await install(a);

@@ -1,4 +1,4 @@
-import { platformToolsDir } from '../platformTools.ts';
+import { platformToolsAvailable, platformToolsDir } from '../platformTools.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, constants } from 'node:fs/promises';
 import os from 'node:os';
@@ -58,6 +58,8 @@ export interface AdbSearch {
   home?: string;
   /** Fixed install folders holding `adb`, checked after PATH. */
   fixedBins?: string[];
+  /** Whether to include the app's own platform tools download; defaults to Linux x64. */
+  appDownload?: boolean;
 }
 
 // A Dock or Finder launch gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), which misses
@@ -66,7 +68,8 @@ export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 /**
  * Lists adb candidates in priority order: the explicit path, PATH, Homebrew, $ANDROID_HOME and
- * $ANDROID_SDK_ROOT, then the default SDK locations.
+ * $ANDROID_SDK_ROOT, the default SDK locations, then (Linux x64) the app's own platform tools
+ * download.
  */
 export function adbCandidates(explicit: string | undefined, search: AdbSearch = {}): string[] {
   const env = search.env ?? process.env;
@@ -83,8 +86,9 @@ export function adbCandidates(explicit: string | undefined, search: AdbSearch = 
   }
   candidates.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
   candidates.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
-  // Where the app's own download of Google's platform tools goes (Linux).
-  candidates.push(path.join(platformToolsDir(env, home), 'adb'));
+  if (search.appDownload ?? platformToolsAvailable()) {
+    candidates.push(path.join(platformToolsDir(env, home), 'adb'));
+  }
   return candidates;
 }
 

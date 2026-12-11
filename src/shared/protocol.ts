@@ -234,10 +234,10 @@ export interface AdbStatus {
   path: string | null;
   version: string | null;
   /**
-   * Google's platform tools the app can download and use, where it offers that (Linux x64).
-   * Absent elsewhere.
+   * Google's platform tools the app can download and use, where it offers that (Linux x64);
+   * null elsewhere.
    */
-  download?: { version: string; bytes: number; licenseUrl: string } | null;
+  download: { version: string; bytes: number; licenseUrl: string } | null;
 }
 
 export type Platform = 'darwin' | 'linux' | 'other';
@@ -309,6 +309,7 @@ export type ServerMessage =
 //
 // GET  /api/snapshot                      -> ServerSnapshot
 // POST /api/adb/recheck                   -> AdbStatus
+// POST /api/adb/platform-tools            -> AdbStatus  (body { acceptLicense: true }; Linux x64)
 // POST /api/session/start                 -> StartSessionResponse
 // POST /api/session/connect  {id}         -> SessionSnapshot
 // POST /api/session/reconnect             -> SessionSnapshot

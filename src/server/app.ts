@@ -433,9 +433,13 @@ export async function buildApp(opts: AppOptions): Promise<App> {
 
   // One download at a time; a second request waits for the same one.
   let installing: Promise<AdbStatus> | null = null;
-  server.post('/api/adb/platform-tools', async () => {
+  server.post('/api/adb/platform-tools', async (req) => {
     if (!download)
       throw new HttpError(404, 'Downloading platform tools is offered on Linux x64 only.');
+    // Google's license must be accepted for each download, not just shown by one client.
+    if ((req.body as { acceptLicense?: unknown } | undefined)?.acceptLicense !== true) {
+      throw invalid('Agree to the Android SDK License Agreement to download platform tools.');
+    }
     installing ??= (async () => {
       const adbPath = await (opts.installAdb ?? installPlatformTools)(
         opts.platformToolsDir ?? platformToolsDir(),

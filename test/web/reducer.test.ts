@@ -3,7 +3,7 @@ import type { Job, ServerSnapshot } from '../../src/shared/protocol.ts';
 import { applyMessage, fsKey, initialServerState } from '../../src/web/reducer.ts';
 
 const snapshot = (jobs: Job[] = []): ServerSnapshot => ({
-  adb: { found: true, path: '/usr/bin/adb', version: '37' },
+  adb: { found: true, path: '/usr/bin/adb', version: '37', download: null },
   session: {
     state: 'idle',
     device: null,

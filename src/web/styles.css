@@ -2004,6 +2004,11 @@ a {
   border-radius: 10px;
   background: var(--bg);
 }
+.download-adb .row-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .download-adb p {
   margin: 0;
   line-height: 1.45;

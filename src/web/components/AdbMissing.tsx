@@ -30,10 +30,13 @@ export function AdbMissing({
         <p>
           PGMac Transfer talks to your phone through adb, which ships with Android’s platform tools.
           It isn’t installed on {thisComputer(platform)}, or isn’t on your PATH.{' '}
-          {download ? 'The app can download Google’s for you, or you can do it yourself:' : how}
+          {download ? 'The app can download Google’s platform tools for you:' : how}
         </p>
         {download ? (
-          <DownloadAdb download={download} install={onInstall} onInstalled={onInstalled} />
+          <>
+            <DownloadAdb download={download} install={onInstall} onInstalled={onInstalled} />
+            <p>Or download them yourself:</p>
+          </>
         ) : null}
         <div className="codeline">
           <span className="muted">$</span>

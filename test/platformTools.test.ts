@@ -171,9 +171,11 @@ describe('downloadPlatformTools', () => {
   it('refuses a file that differs from the published one', async () => {
     const zip = toolsZip();
     const other = toolsZip('99.9.9');
-    await expect(downloadPlatformTools(serving(other), pinFor(zip))).rejects.toThrow(
-      /does not match|larger than/,
-    );
+    const otherPin = { ...pinFor(zip), bytes: other.length };
+    await expect(downloadPlatformTools(serving(other), otherPin)).rejects.toThrow(/does not match/);
+    await expect(
+      downloadPlatformTools(serving(Buffer.concat([zip, Buffer.from('x')])), pinFor(zip)),
+    ).rejects.toThrow(/larger than/);
     const same = Buffer.alloc(zip.length, 1);
     await expect(downloadPlatformTools(serving(same), pinFor(zip))).rejects.toThrow(
       /does not match/,
@@ -254,7 +256,8 @@ describe('installPlatformTools', () => {
       return true;
     });
     expect(fetched).toBe(1);
-    expect(ran.every((p) => p.includes('.install-'))).toBe(true);
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).toContain('.install-');
     expect(await readFile(path.join(target(), 'adb'), 'utf8')).toContain('Version 37.0.3');
   });
 

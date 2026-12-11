@@ -73,7 +73,16 @@ export function DownloadAdb({
         </div>
       ) : null}
       <div className="row-end">
-        <button className="btn" onClick={() => setStep('offer')} disabled={step === 'busy'}>
+        <button
+          className="btn"
+          // The button that opened this panel is gone, so focus moves here rather than to <body>.
+          autoFocus
+          onClick={() => {
+            setError(null);
+            setStep('offer');
+          }}
+          disabled={step === 'busy'}
+        >
           Cancel
         </button>
         <button className="btn primary" onClick={() => void run()} disabled={step === 'busy'}>
