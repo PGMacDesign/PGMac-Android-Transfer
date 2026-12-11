@@ -46,6 +46,8 @@ export interface AppOptions {
   webRoot?: string;
   store?: StateStore;
   runner?: TransferRunner;
+  /** Replaces the adb wrapper (the screenshot demo's fake phone). */
+  adb?: Adb;
   /** Overrides adb discovery (tests); gets the effective adb path setting. */
   resolveAdb?: (explicit: string | undefined) => Promise<string | null>;
   /** Also accept requests proxied from the Vite dev server on port 5173. */
@@ -151,7 +153,8 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   const effective = () =>
     effectiveSettings({ defaultDeviceIp: store.defaultDeviceIp, adbPath: store.adbPath }, config);
   const findAdb = () => (opts.resolveAdb ?? resolveAdbPath)(effective().adbPath);
-  const adb = new Adb(await findAdb());
+  const adb = opts.adb ?? new Adb(null);
+  adb.bin = await findAdb();
   let adbStatus: AdbStatus = {
     found: !!adb.bin,
     path: adb.bin,
