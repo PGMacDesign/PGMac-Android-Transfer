@@ -195,6 +195,7 @@ export async function installPlatformTools(
   const parent = path.dirname(dir);
   await mkdir(parent, { recursive: true });
   const staging = await mkdtemp(path.join(parent, '.install-'));
+  let keepStaging = false;
   try {
     try {
       await extractZip(zip, staging);
@@ -211,22 +212,54 @@ export async function installPlatformTools(
     }
     // A running adb server keeps working across the swap: on Linux, moving or removing its
     // folder doesn't affect a process that already started from it.
-    const aside = path.join(staging, 'replaced');
-    const hadCopy = await rename(dir, aside).then(
-      () => true,
-      (err: NodeJS.ErrnoException) => {
-        if (err.code === 'ENOENT') return false;
-        throw new HttpError(500, `Could not replace the earlier platform tools: ${err.message}`);
-      },
-    );
-    try {
-      await rename(unpacked, dir);
-    } catch (err) {
-      if (hadCopy) await rename(aside, dir).catch(() => undefined);
-      throw new HttpError(500, `Could not install platform tools: ${(err as Error).message}`);
-    }
+    await swapInto(unpacked, dir, path.join(staging, 'replaced')).catch((err: unknown) => {
+      if (err instanceof KeptCopyError) keepStaging = true;
+      throw err;
+    });
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    if (!keepStaging) await rm(staging, { recursive: true, force: true });
   }
   return path.join(dir, 'adb');
+}
+
+/**
+ * Moves `unpacked` to `dir`, first moving any earlier `dir` to `aside` and putting it back if
+ * the move in fails. If it can't be put back, throws KeptCopyError naming where it is.
+ */
+export async function swapInto(
+  unpacked: string,
+  dir: string,
+  aside: string,
+  mv: (from: string, to: string) => Promise<void> = rename,
+): Promise<void> {
+  const hadCopy = await mv(dir, aside).then(
+    () => true,
+    (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return false;
+      throw new HttpError(500, `Could not replace the earlier platform tools: ${err.message}`);
+    },
+  );
+  try {
+    await mv(unpacked, dir);
+  } catch (err) {
+    const message = `Could not install platform tools: ${(err as Error).message}`;
+    if (
+      hadCopy &&
+      !(await mv(aside, dir).then(
+        () => true,
+        () => false,
+      ))
+    ) {
+      // The earlier copy couldn't be put back: it stays where it is rather than be deleted.
+      throw new KeptCopyError(`${message}. The earlier copy is in ${aside}.`);
+    }
+    throw new HttpError(500, message);
+  }
+}
+
+/** A failed swap that left the earlier copy aside; its staging folder must not be removed. */
+export class KeptCopyError extends HttpError {
+  constructor(message: string) {
+    super(500, message);
+  }
 }

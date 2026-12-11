@@ -20,6 +20,8 @@ import {
   installPlatformTools,
   platformToolsAvailable,
   platformToolsDir,
+  swapInto,
+  KeptCopyError,
 } from '../src/server/platformTools.ts';
 
 interface Entry {
@@ -254,6 +256,25 @@ describe('installPlatformTools', () => {
     expect(fetched).toBe(1);
     expect(ran.every((p) => p.includes('.install-'))).toBe(true);
     expect(await readFile(path.join(target(), 'adb'), 'utf8')).toContain('Version 37.0.3');
+  });
+
+  it('swapInto keeps the earlier copy, and says where, if it cannot be put back', async () => {
+    const moves: string[] = [];
+    const mv = async (from: string, to: string) => {
+      moves.push(`${from}>${to}`);
+      if (from === 'new' || from === 'aside') throw new Error('EIO');
+    };
+    await expect(swapInto('new', 'dir', 'aside', mv)).rejects.toThrow(/earlier copy is in aside\./);
+    expect(moves).toEqual(['dir>aside', 'new>dir', 'aside>dir']);
+    await expect(swapInto('new', 'dir', 'aside', mv)).rejects.toBeInstanceOf(KeptCopyError);
+    // No earlier copy: nothing to keep, and the failure is plain.
+    const none = async (from: string) => {
+      if (from === 'dir') throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      throw new Error('EIO');
+    };
+    const err = await swapInto('new', 'dir', 'aside', none).catch((e: Error) => e);
+    expect(err).not.toBeInstanceOf(KeptCopyError);
+    expect((err as Error).message).toMatch(/Could not install platform tools/);
   });
 
   it('puts the earlier copy back if the new one cannot be moved into place', async () => {
