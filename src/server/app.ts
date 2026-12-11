@@ -466,11 +466,14 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       });
     return restarting;
   });
-  /** Runs adb work that a restart must not cut off, refusing it while a restart runs. */
-  const adbExclusive = async <T>(work: () => T | Promise<T>): Promise<T> => {
+  const notRestarting = () => {
     if (restarting) {
       throw new HttpError(409, 'The adb server is restarting. Try again in a moment.');
     }
+  };
+  /** Runs adb work that a restart must not cut off, refusing it while a restart runs. */
+  const adbExclusive = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    notRestarting();
     acquiring++;
     try {
       return await work();
@@ -523,7 +526,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     return adbExclusive(() => session.connect(id));
   });
   server.post('/api/session/reconnect', async () => adbExclusive(() => session.reconnect()));
-  server.post('/api/session/end', async () => session.end());
+  server.post('/api/session/end', async () => adbExclusive(() => session.end()));
 
   server.post('/api/pair/qr', async () => {
     requireAdb();
@@ -620,6 +623,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     });
   });
   server.post('/api/transfers/commit', async (req) => {
+    notRestarting();
     const b = body<CommitRequest>(req);
     if (typeof b.batchId !== 'string') throw invalid('batchId is required.');
     const decisions = b.decisions && typeof b.decisions === 'object' ? b.decisions : {};
@@ -635,6 +639,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     return { ok: true };
   });
   server.post('/api/transfers/:id/retry', async (req: Req<unknown, unknown, { id: string }>) => {
+    notRestarting();
     queue.retry(req.params.id);
     return { ok: true };
   });

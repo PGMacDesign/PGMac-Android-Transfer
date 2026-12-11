@@ -310,7 +310,7 @@ export type ServerMessage =
 // ---------------------------------------------------------------- HTTP routes
 //
 // GET  /api/snapshot                      -> ServerSnapshot
-// POST /api/adb/restart-server            -> { ok: true }  (body { confirm: true }; idle, no transfers)
+// POST /api/adb/restart-server            -> { ok: true }  (body { confirm: true }; session idle or lost and not being set up, no pairing under way, no active transfers)
 // POST /api/adb/recheck                   -> AdbStatus
 // POST /api/adb/platform-tools            -> AdbStatus  (body { acceptLicense: true }; Linux x64)
 // POST /api/session/start                 -> StartSessionResponse

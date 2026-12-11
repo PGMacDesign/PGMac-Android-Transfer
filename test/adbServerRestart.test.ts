@@ -17,7 +17,8 @@ import {
   type PairCheck,
 } from '../src/server/adb/parse.ts';
 import { PairingManager, type PairingAdb, type PairingSession } from '../src/server/pairing.ts';
-import type { SessionSnapshot } from '../src/shared/protocol.ts';
+import type { Job, SessionSnapshot } from '../src/shared/protocol.ts';
+import { TransferQueue } from '../src/server/transfers/queue.ts';
 import { buildDemoApp, type DemoApp } from '../scripts/screenshots/demo.ts';
 import { recordingHub } from './helpers.ts';
 
@@ -282,6 +283,8 @@ describe('POST /api/adb/restart-server', () => {
       ['/api/session/reconnect', undefined],
       ['/api/pair/qr', undefined],
       ['/api/pair/code', { host: '10.0.0.2', port: 41827, code: '123456' }],
+      ['/api/session/end', undefined],
+      ['/api/transfers/commit', { batchId: 'b1' }],
     ] as const) {
       const r = await post(url, payload);
       expect(r.statusCode, url).toBe(409);
@@ -311,6 +314,17 @@ describe('POST /api/adb/restart-server', () => {
     busy.mockReturnValue(false);
     expect((await restart()).statusCode).toBe(200);
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('is refused while transfers are active, restarting nothing', async () => {
+    const spy = vi.spyOn(Adb.prototype, 'restartServer').mockResolvedValue(undefined);
+    vi.spyOn(TransferQueue.prototype, 'jobs').mockReturnValue([
+      { id: 'j1', status: 'queued' } as Job,
+    ]);
+    const r = await restart();
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toContain('transfers');
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('is refused while a phone is connected, restarting nothing', async () => {
