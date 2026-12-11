@@ -1642,6 +1642,10 @@ a {
   color: var(--red-ink);
   font-weight: 500;
 }
+.pair-status.ok {
+  color: var(--green-ink);
+  font-weight: 500;
+}
 .pair-code {
   display: flex;
   flex-direction: column;

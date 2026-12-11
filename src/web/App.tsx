@@ -640,13 +640,7 @@ function Workspace() {
           onClose={closeModal}
           download={snap.adb.download}
           onInstallAdb={api.installPlatformTools}
-          onAdbInstalled={(s) => {
-            adbInstalled(s);
-            // The failure that offered the download is over: QR tries again with the new adb,
-            // and code pairing goes back to its form.
-            if (pairing?.mode === 'qr') startQr();
-            else api.pairCancel().catch(() => undefined);
-          }}
+          onAdbInstalled={adbInstalled}
         />
       ) : null}
       {modal?.kind === 'conflict' ? (

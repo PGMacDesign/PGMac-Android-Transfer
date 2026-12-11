@@ -17,7 +17,7 @@ export function DownloadAdb({
   install: () => Promise<AdbStatus>;
   onInstalled: (status: AdbStatus) => void;
 }) {
-  const [step, setStep] = useState<'offer' | 'confirm' | 'busy'>('offer');
+  const [step, setStep] = useState<'offer' | 'confirm' | 'busy' | 'done'>('offer');
   const [error, setError] = useState<string | null>(null);
   const mb = (download.bytes / 1_000_000).toFixed(1);
 
@@ -26,13 +26,25 @@ export function DownloadAdb({
     setError(null);
     try {
       onInstalled(await install());
-      setStep('offer');
+      setStep('done');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setStep('confirm');
     }
   };
 
+  if (step === 'done') {
+    // Pairing isn't restarted from here: the attempt that failed may no longer be this
+    // window's, so the user starts the next one with the controls already shown.
+    return (
+      <div className="download-adb">
+        <div className="pair-status ok" role="status">
+          <Icon name="check" />
+          Installed Google’s platform tools. Try pairing again.
+        </div>
+      </div>
+    );
+  }
   if (step === 'offer') {
     return (
       <div className="download-adb">

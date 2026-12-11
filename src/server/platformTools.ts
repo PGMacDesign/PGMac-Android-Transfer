@@ -180,11 +180,10 @@ export async function extractZip(buf: Buffer, dest: string): Promise<void> {
 }
 
 /**
- * Makes `dir` hold Google's platform tools and returns its adb. A working copy already there is
- * used as it is. Otherwise the zip is downloaded and checked, unpacked into a staging folder
- * beside `dir`, and its adb run; only a copy that runs is moved into place, so a failure at any
- * step leaves `dir` as it was. A broken earlier copy is moved aside only once the new one is
- * ready.
+ * Downloads and checks Google's platform tools, unpacks them into `dir` and returns its adb.
+ * Every install downloads: a copy already in `dir` is never run, since nothing proves it is
+ * still Google's. The new copy is unpacked in a staging folder beside `dir` and its adb run
+ * there; only then does it replace `dir`, and if that swap fails the earlier copy is put back.
  */
 export async function installPlatformTools(
   dir: string,
@@ -192,8 +191,6 @@ export async function installPlatformTools(
   pin: { url: string; bytes: number; sha1: string } = PLATFORM_TOOLS,
   runs: (adbPath: string) => Promise<boolean> = adbRuns,
 ): Promise<string> {
-  const adb = path.join(dir, 'adb');
-  if (await runs(adb)) return adb;
   const zip = await downloadPlatformTools(fetchFn, pin);
   const parent = path.dirname(dir);
   await mkdir(parent, { recursive: true });
@@ -212,17 +209,24 @@ export async function installPlatformTools(
         "The downloaded adb doesn't run on this computer. Install platform tools yourself and choose its adb under Settings….",
       );
     }
+    // A running adb server keeps working across the swap: on Linux, moving or removing its
+    // folder doesn't affect a process that already started from it.
+    const aside = path.join(staging, 'replaced');
+    const hadCopy = await rename(dir, aside).then(
+      () => true,
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return false;
+        throw new HttpError(500, `Could not replace the earlier platform tools: ${err.message}`);
+      },
+    );
     try {
       await rename(unpacked, dir);
-    } catch {
-      // Taken meanwhile (another copy of the app) or left broken by an earlier attempt.
-      if (await runs(adb)) return adb;
-      const aside = path.join(staging, 'replaced');
-      await rename(dir, aside);
-      await rename(unpacked, dir);
+    } catch (err) {
+      if (hadCopy) await rename(aside, dir).catch(() => undefined);
+      throw new HttpError(500, `Could not install platform tools: ${(err as Error).message}`);
     }
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
-  return adb;
+  return path.join(dir, 'adb');
 }

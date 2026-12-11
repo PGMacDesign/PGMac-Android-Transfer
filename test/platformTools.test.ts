@@ -226,9 +226,6 @@ describe('downloadPlatformTools', () => {
 
 describe('installPlatformTools', () => {
   const target = () => path.join(dir, 'data', 'platform-tools-37.0.3');
-  const failFetch = async (): Promise<Response> => {
-    throw new Error('should not download');
-  };
 
   it('installs into the folder and returns its adb, leaving no staging folder', async () => {
     const zip = toolsZip();
@@ -238,14 +235,41 @@ describe('installPlatformTools', () => {
     expect(await readdir(path.dirname(target()))).toEqual(['platform-tools-37.0.3']);
   });
 
-  it('uses a working copy already there without downloading or touching it', async () => {
+  it('always downloads, never running a copy already there', async () => {
+    await mkdir(target(), { recursive: true });
+    await writeFile(path.join(target(), 'adb'), '#!/bin/sh\necho "Android Debug Bridge"\n', {
+      mode: 0o755,
+    });
     const zip = toolsZip();
-    await installPlatformTools(target(), serving(zip), pinFor(zip));
-    await writeFile(path.join(target(), 'marker'), 'kept');
-    expect(await installPlatformTools(target(), failFetch, pinFor(zip))).toBe(
-      path.join(target(), 'adb'),
-    );
-    expect(await readFile(path.join(target(), 'marker'), 'utf8')).toBe('kept');
+    const ran: string[] = [];
+    let fetched = 0;
+    const fetchOnce = async () => {
+      fetched++;
+      return serving(zip)();
+    };
+    await installPlatformTools(target(), fetchOnce, pinFor(zip), async (p) => {
+      ran.push(p);
+      return true;
+    });
+    expect(fetched).toBe(1);
+    expect(ran.every((p) => p.includes('.install-'))).toBe(true);
+    expect(await readFile(path.join(target(), 'adb'), 'utf8')).toContain('Version 37.0.3');
+  });
+
+  it('puts the earlier copy back if the new one cannot be moved into place', async () => {
+    await mkdir(target(), { recursive: true });
+    await writeFile(path.join(target(), 'adb'), 'old adb');
+    const zip = toolsZip();
+    // The probe removes the unpacked folder, so the move into place fails.
+    const sabotage = async (p: string) => {
+      await rm(path.dirname(p), { recursive: true, force: true });
+      return true;
+    };
+    await expect(
+      installPlatformTools(target(), serving(zip), pinFor(zip), sabotage),
+    ).rejects.toThrow(/Could not install platform tools/);
+    expect(await readFile(path.join(target(), 'adb'), 'utf8')).toBe('old adb');
+    expect(await readdir(path.dirname(target()))).toEqual(['platform-tools-37.0.3']);
   });
 
   it('replaces a broken earlier copy only once the new one runs', async () => {
