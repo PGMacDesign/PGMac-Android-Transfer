@@ -44,9 +44,14 @@ async function post(
   );
 }
 
+/** Opens a folder and waits until its listing has arrived and rendered a row. */
 async function open(page: Page, side: 'android' | 'mac', name: string) {
+  const listed = page.waitForResponse(
+    (r) => r.url().includes(`/api/fs/${side}/list`) && r.url().includes(encodeURIComponent(name)),
+  );
   await page.locator(`.pane.${side} [data-name="${name}"]`).dblclick();
-  await page.locator(`.pane.${side} .crumbs, .pane.${side}`).getByText(name).first().waitFor();
+  await listed;
+  await page.locator(`.pane.${side} [role="row"][data-name]`).first().waitFor();
 }
 
 /** How the demo home folder is shown, in place of its real temporary path. */
@@ -87,9 +92,13 @@ async function shoot(page: Page, home: string, name: string) {
  * the page's token link, and debug mode opens a visible window and the Inspector.
  */
 function refuseUnsafeEnv() {
-  const unsafe = ['SELENIUM_REMOTE_URL', 'PWDEBUG', 'npm_config_pwdebug'].filter(
-    (k) => process.env[k],
-  );
+  // Playwright's own lookup: the variable, then npm's config forms of it.
+  const fromEnv = (name: string) =>
+    process.env[name] ??
+    process.env[`npm_config_${name.toLowerCase()}`] ??
+    process.env[`npm_package_config_${name.toLowerCase()}`];
+  const off = (v: string | undefined) => v === undefined || v === '' || v === '0' || v === 'false';
+  const unsafe = ['SELENIUM_REMOTE_URL', 'PWDEBUG'].filter((k) => !off(fromEnv(k)));
   if (unsafe.length) {
     throw new Error(
       `Unset ${unsafe.join(', ')} to take screenshots: they send the page elsewhere or open a window.`,

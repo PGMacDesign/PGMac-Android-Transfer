@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ANDROID_FILES,
@@ -10,6 +10,7 @@ import {
   DemoAdb,
   MAC_FILES,
   buildDemoApp,
+  makeDemoHome,
   type DemoApp,
 } from '../scripts/screenshots/demo.ts';
 import type { FileEntry, ServerSnapshot } from '../src/shared/protocol.ts';
@@ -52,6 +53,25 @@ afterEach(async () => {
 });
 
 describe('screenshot demo', () => {
+  it('keeps the demo home under /tmp even when TMPDIR points elsewhere', async () => {
+    const elsewhere = await mkdtemp(path.join(os.tmpdir(), 'pgmac-tmpdir-sentinel-'));
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = elsewhere;
+    try {
+      expect(os.tmpdir()).toBe(elsewhere);
+      const home = await makeDemoHome([]);
+      try {
+        expect(home).toMatch(/^\/tmp\/pgmac-screenshots-[^/]+\/demo$/);
+      } finally {
+        await rm(path.dirname(home), { recursive: true, force: true });
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
   it('answers the listing AndroidFs runs and finds no phone but the demo one', async () => {
     const adb = new DemoAdb();
     const r = await adb.shell(
@@ -88,9 +108,11 @@ describe('screenshot demo', () => {
       expect(snap.settings.defaultDeviceIp ?? null).toBeNull();
       expect(snap.offlineVolumes).toEqual([]);
       const text = JSON.stringify(snap);
-      // A user literally named "demo" would match the fixture's own folder name.
+      // A host value that also occurs in the demo data (a user named "demo", a host named
+      // "Pixel") can't be told apart from it, so only the others are checked.
+      const fixture = JSON.stringify([ANDROID_FILES, MAC_FILES, DEMO_MODEL, DEMO_SERIAL, 'demo']);
       const real = [os.homedir(), os.userInfo().username, os.hostname()].filter(
-        (v) => v.length > 0 && v !== 'demo',
+        (v) => v.length > 0 && !fixture.includes(v),
       );
       for (const value of real) {
         expect(text).not.toContain(value);

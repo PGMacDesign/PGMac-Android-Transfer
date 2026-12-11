@@ -205,6 +205,16 @@ export async function makeDemoHome(files: DemoFile[] = MAC_FILES): Promise<strin
   // path reaches the server's snapshot.
   const parent = await mkdtemp(path.join(DEMO_TMP, 'pgmac-screenshots-'));
   const home = path.join(parent, 'demo');
+  try {
+    await fillDemoHome(home, files);
+  } catch (err) {
+    await rm(parent, { recursive: true, force: true });
+    throw err;
+  }
+  return home;
+}
+
+async function fillDemoHome(home: string, files: DemoFile[]) {
   await mkdir(home);
   // Deepest first, so writing a child doesn't bump the parent's date after it's set.
   const sorted = [...files].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
@@ -215,15 +225,17 @@ export async function makeDemoHome(files: DemoFile[] = MAC_FILES): Promise<strin
     } else {
       await mkdir(path.dirname(p), { recursive: true });
       const fh = await open(p, 'w');
-      await fh.truncate(Math.round(f.size ?? 0));
-      await fh.close();
+      try {
+        await fh.truncate(Math.round(f.size ?? 0));
+      } finally {
+        await fh.close();
+      }
     }
   }
   for (const f of sorted) {
     const t = new Date(BASE - (f.daysAgo ?? 0) * DAY);
     await utimes(path.join(home, f.path), t, t);
   }
-  return home;
 }
 
 /** Holds every transfer partway, at the next of these fractions, so the panel has bars. */
