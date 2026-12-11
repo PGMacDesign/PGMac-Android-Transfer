@@ -218,13 +218,30 @@ export const isNoRoute = (out: string): boolean => NO_ROUTE.test(out);
 const lanBlocked = (out: string, platform: Platform): boolean =>
   platform === 'darwin' && NO_ROUTE.test(out);
 
+/**
+ * Why pairing can't go ahead. `tooOld`: this adb has no pair command, so a newer adb is the fix.
+ * `restartServer`: the adb server already running is the problem, so restarting it is the fix.
+ */
+export type PairFailure = { ok: false; error: string; tooOld?: true; restartServer?: true };
+export type PairCheck = { ok: true } | PairFailure;
+
+/**
+ * An adb server started earlier by an older adb answers a newer client's pair and mdns requests
+ * with "unknown host service". Both report the same protocol version, so the newer client
+ * doesn't replace that server by itself.
+ */
+export const staleServer = (out: string): boolean => /unknown host service/i.test(out);
+
+export const ADB_SERVER_STALE_ERROR =
+  'An older adb server is still running in the background, started earlier by an older adb, and it can’t pair. Restart the adb server, then try again.';
+
 /** `adb pair` exits 0 even on failure; success is only visible in its output. */
-export function parsePairResult(
-  out: string,
-  platform: Platform = currentPlatform(),
-): { ok: true } | { ok: false; error: string; tooOld?: true } {
+export function parsePairResult(out: string, platform: Platform = currentPlatform()): PairCheck {
   if (/Successfully paired/i.test(out)) return { ok: true };
   if (noPairCommand(out)) return { ok: false, error: adbTooOldError(platform), tooOld: true };
+  if (staleServer(out)) return { ok: false, error: ADB_SERVER_STALE_ERROR, restartServer: true };
+  // No restart offer here: a server the app restarts runs under the app's own Local Network
+  // permission again, so the fix is restarting it from Terminal, as the message says.
   if (lanBlocked(out, platform)) return { ok: false, error: ADB_BLOCKED_ERROR };
   const failed = /Failed:\s*(.+)/i.exec(out)?.[1]?.trim();
   if (failed && /password|wrong/i.test(failed)) {

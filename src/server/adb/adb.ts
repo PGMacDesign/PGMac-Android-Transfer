@@ -18,6 +18,9 @@ import {
   type AttachedDevice,
   type ConnectResult,
   type MdnsService,
+  ADB_SERVER_STALE_ERROR,
+  staleServer,
+  type PairCheck,
 } from './parse.ts';
 import type { BatteryInfo, Platform, StorageInfo } from '../../shared/protocol.ts';
 import { currentPlatform } from '../platform.ts';
@@ -139,7 +142,9 @@ const traced = (args: string[]) =>
   args[0] === 'connect' ||
   args[0] === 'disconnect' ||
   args[0] === 'version' ||
-  (args[0] === 'mdns' && args[1] === 'check');
+  (args[0] === 'mdns' && args[1] === 'check') ||
+  args[0] === 'kill-server' ||
+  args[0] === 'start-server';
 
 /** Cuts a pairing secret (the third argument of `adb pair`) out of a command and its output. */
 export function traceEntry(
@@ -309,7 +314,7 @@ export class Adb {
    * time rather than remembered: the user can replace adb at the same path. Running `adb pair`
    * with no arguments only prints usage, or "unknown command" on an old adb.
    */
-  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }> {
+  async supportsPair(): Promise<PairCheck> {
     if (!this.bin) return { ok: true };
     // Bounded on its own too: a wrapper's child can hold adb's output open past the kill.
     const deadline = new Promise<'late'>((resolve) =>
@@ -327,9 +332,34 @@ export class Adb {
       const said = `${r.stderr}\n${r.stdout}`.trim().split('\n')[0];
       return { ok: false, error: `Could not run adb (exit ${r.code})${said ? `: ${said}` : ''}` };
     }
-    return noPairCommand(`${r.stdout}\n${r.stderr}`)
-      ? { ok: false, error: adbTooOldError(this.platform), tooOld: true }
-      : { ok: true };
+    if (noPairCommand(`${r.stdout}\n${r.stderr}`)) {
+      return { ok: false, error: adbTooOldError(this.platform), tooOld: true };
+    }
+    // `adb pair` with no arguments never reaches the server, so ask it something only a
+    // current server answers. Unknown (late, or any other failure) is not refused.
+    const m = await Promise.race([
+      this.exec(['mdns', 'check'], { timeoutMs: 5000 }).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000).unref()),
+    ]);
+    if (m && !m.timedOut && staleServer(`${m.stdout}\n${m.stderr}`)) {
+      return { ok: false, error: ADB_SERVER_STALE_ERROR, restartServer: true };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Stops the adb server and starts a new one from this adb. Other tools using adb lose their
+   * connections, so this runs only when the user asks for it (`POST /api/adb/restart-server`).
+   */
+  async restartServer(): Promise<void> {
+    const stop = await this.exec(['kill-server'], { timeoutMs: 10_000 });
+    // kill-server fails when no server is running, which is fine: start-server decides.
+    void stop;
+    const start = await this.exec(['start-server'], { timeoutMs: 15_000 });
+    if (start.timedOut || start.code !== 0) {
+      const said = `${start.stderr}\n${start.stdout}`.trim().split('\n')[0];
+      throw new AdbError(`Could not start the adb server${said ? `: ${said}` : ''}.`, start);
+    }
   }
 
   /** Retries on Linux after "No route to host" while `stillWanted` holds (see `retryOnNoRoute`). */

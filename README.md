@@ -142,7 +142,8 @@ Log out and back in. On the phone, turn on **Developer options > USB debugging**
 
 ### Troubleshooting on Linux
 
-- **"This adb is too old to pair over WiFi"**: the `adb` found is older than platform tools 30 and has no `pair` command. Ubuntu 22.04's and Pop!\_OS 22.04's `adb` package (version 28) is one. Install Google's platform tools as described in [adb on Linux](#adb-on-linux), then either remove the old one (`sudo apt remove adb`) so the app finds the new one, or pick it under **Settings… > Locate adb…**. `adb version` shows which one you have.
+- **"An older adb server is still running"** (or `error: unknown host service`): an adb server started earlier by an older adb, such as Ubuntu's package, is still running, and the newer adb the app uses talks to it instead of starting its own. Click **Restart adb server** in the pairing window and confirm, then pair again. Removing the old package (`sudo apt remove adb`) stops it coming back.
+- **"This adb is too old to pair over WiFi"**: the `adb` found is older than platform tools 30 and has no `pair` command. Ubuntu 22.04's and Pop!\_OS 22.04's `adb` package (version 28) is one. Install Google's platform tools into `~/Android/Sdk` as described in [adb on Linux](#adb-on-linux) and reopen the app: it uses that adb ahead of the old one on your `PATH`. If a path chosen under **Settings…** still points at the old one, pick the new one there. `adb version` shows which one you have.
 - **"Could not reach the phone at that address"** right after the phone was found: the computer couldn't reach the phone's address, usually because a phone in WiFi power saving didn't answer the network lookup. The app retries for about 10 seconds; if it still fails, wake the phone, keep the Wireless debugging screen open and try again.
 - **The phone is never found:** check that you're using an adb with mDNS (see [adb on Linux](#adb-on-linux)) and that the firewall or router isn't blocking mDNS. Otherwise pair with a code and run `adb connect` as described there.
 
@@ -223,7 +224,7 @@ A small Node server runs `adb` on your behalf and serves the UI. For transfers b
 - Each transfer writes to a hidden `.name.pgmac-partial` next to the destination and is renamed into place only when it finishes, so a cancelled or failed transfer never leaves a half-written file or destroys the file it was replacing.
 - The server only answers requests addressed to `127.0.0.1`/`localhost` on its own port and refuses cross-site requests, so other web pages can't use it to read or change your files.
 - Android has no Trash over ADB, so deleting on the phone is permanent; the app asks first.
-- The app never runs `adb kill-server`, since other tools may share the adb daemon.
+- The app restarts the adb daemon (`adb kill-server`) only when you click **Restart adb server** and confirm, since other tools may share it. It never does so while a phone is connected or transfers are running.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the invariants the tests check.
 

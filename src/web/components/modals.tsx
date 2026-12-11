@@ -19,6 +19,7 @@ import {
   type SettingsField,
 } from '../settingsForm.ts';
 import { DownloadAdb } from './DownloadAdb.tsx';
+import { RestartAdbServer } from './RestartAdbServer.tsx';
 import { Icon, Modal, Spinner, useNow } from './ui.tsx';
 
 // ------------------------------------------------------------ searching
@@ -138,6 +139,7 @@ export function PairModal({
   download,
   onInstallAdb,
   onAdbInstalled,
+  onRestartAdbServer,
 }: {
   pairing: PairingSnapshot | null;
   tab: 'qr' | 'code';
@@ -148,6 +150,7 @@ export function PairModal({
   download: AdbStatus['download'];
   onInstallAdb: () => Promise<AdbStatus>;
   onAdbInstalled: (status: AdbStatus) => void;
+  onRestartAdbServer: () => Promise<unknown>;
 }) {
   const success = pairing?.status === 'success';
   return (
@@ -207,6 +210,9 @@ export function PairModal({
                 install={onInstallAdb}
                 onInstalled={onAdbInstalled}
               />
+            ) : null}
+            {pairing?.status === 'error' && pairing.restartAdbServer ? (
+              <RestartAdbServer restart={onRestartAdbServer} />
             ) : null}
           </>
         )}

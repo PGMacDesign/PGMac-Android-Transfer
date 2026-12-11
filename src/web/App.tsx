@@ -641,6 +641,7 @@ function Workspace() {
           download={snap.adb.download}
           onInstallAdb={api.installPlatformTools}
           onAdbInstalled={adbInstalled}
+          onRestartAdbServer={api.restartAdbServer}
         />
       ) : null}
       {modal?.kind === 'conflict' ? (

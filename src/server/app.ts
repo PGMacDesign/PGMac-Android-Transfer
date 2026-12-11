@@ -10,6 +10,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import { Adb, resolveAdbPath } from './adb/adb.ts';
 import { clampConcurrency, effectiveSettings, type Config } from './config.ts';
 import { HttpError, invalid, noSession } from './errors.ts';
+import { activeJobCount } from './parentPort.ts';
 import { AndroidFs } from './fs/android.ts';
 import { MacFs, type TrashFn } from './fs/mac.ts';
 import { VolumeMonitor, makeProbe, readSystemMounts } from './fs/volumes.ts';
@@ -430,6 +431,32 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   });
 
   server.post('/api/adb/recheck', refreshAdb);
+
+  // Kills the adb server, which also cuts off any other tool using adb, so it needs the user's
+  // confirmation in the request and is refused while this app is connected or transferring.
+  let restarting: Promise<{ ok: true }> | null = null;
+  server.post('/api/adb/restart-server', async (req) => {
+    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) {
+      throw invalid('Confirm restarting the adb server.');
+    }
+    if (!adb.bin) throw new HttpError(409, 'adb was not found.');
+    const state = session.snapshot().state;
+    if (state !== 'idle' && state !== 'lost') {
+      throw new HttpError(409, 'End the session before restarting the adb server.');
+    }
+    if (activeJobCount(queue.jobs()) > 0) {
+      throw new HttpError(409, 'Wait for transfers to finish before restarting the adb server.');
+    }
+    restarting ??= (async () => {
+      // A pairing attempt would be talking to the server being replaced.
+      pairing.cancel();
+      await adb.restartServer();
+      return { ok: true as const };
+    })().finally(() => {
+      restarting = null;
+    });
+    return restarting;
+  });
 
   // One download at a time; a second request waits for the same one.
   let installing: Promise<AdbStatus> | null = null;
