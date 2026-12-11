@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { crc32, inflateRawSync } from 'node:zlib';
@@ -27,17 +28,41 @@ export const platformToolsAvailable = (
 
 /**
  * The app's own folder for the download: not ~/Android/Sdk, which Android Studio manages and
- * may update or remove. Shared by browser mode and the desktop app.
+ * may update or remove. Shared by browser mode and the desktop app. Named for the version, so
+ * a working copy is never replaced in place: a newer pin installs beside it.
  */
-export function platformToolsDir(env: NodeJS.ProcessEnv = process.env, home = os.homedir()) {
+export function platformToolsDir(
+  env: NodeJS.ProcessEnv = process.env,
+  home = os.homedir(),
+  version: string = PLATFORM_TOOLS.version,
+) {
   const data =
     env.XDG_DATA_HOME && path.isAbsolute(env.XDG_DATA_HOME)
       ? env.XDG_DATA_HOME
       : path.join(home, '.local', 'share');
-  return path.join(data, 'pgmac-android-transfer', 'platform-tools');
+  return path.join(data, 'pgmac-android-transfer', `platform-tools-${version}`);
 }
 
-type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
+type Fetch = (
+  url: string,
+  init?: { signal?: AbortSignal; redirect?: RequestRedirect },
+) => Promise<Response>;
+
+/** Google's download hosts, over HTTPS. */
+const fromGoogle = (u: URL) =>
+  u.protocol === 'https:' &&
+  (u.hostname === 'dl.google.com' ||
+    u.hostname.endsWith('.google.com') ||
+    u.hostname.endsWith('.gvt1.com'));
+
+/** True if `adb version` runs and answers like adb. */
+export function adbRuns(adbPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(adbPath, ['version'], { timeout: 5000 }, (err, stdout) =>
+      resolve(!err && /Android Debug Bridge/.test(stdout)),
+    );
+  });
+}
 
 /** Downloads the pinned zip and checks it is exactly the file Google published. */
 export async function downloadPlatformTools(
@@ -46,19 +71,29 @@ export async function downloadPlatformTools(
   timeoutMs = 120_000,
 ): Promise<Buffer> {
   const signal = AbortSignal.timeout(timeoutMs);
+  // Redirects are followed one hop at a time, each checked before it's requested, so nothing
+  // outside Google's download hosts is ever contacted.
+  let url = pin.url;
   let res: Response;
-  try {
-    res = await fetchFn(pin.url, { signal });
-  } catch (err) {
-    throw new HttpError(502, `Could not download platform tools: ${(err as Error).message}`);
+  for (let hop = 0; ; hop++) {
+    const u = new URL(url);
+    if (!fromGoogle(u)) {
+      throw new HttpError(502, `The download was redirected to ${u.host}, which isn't Google's.`);
+    }
+    try {
+      res = await fetchFn(url, { signal, redirect: 'manual' });
+    } catch (err) {
+      throw new HttpError(502, `Could not download platform tools: ${(err as Error).message}`);
+    }
+    if (res.status < 300 || res.status >= 400) break;
+    const location = res.headers.get('location');
+    if (!location || hop >= 5) {
+      throw new HttpError(502, 'Could not download platform tools: too many redirects.');
+    }
+    url = new URL(location, url).href;
   }
   if (!res.ok || !res.body) {
     throw new HttpError(502, `Could not download platform tools (HTTP ${res.status}).`);
-  }
-  // Redirects are followed, but only to Google's own download hosts.
-  const host = new URL(res.url || pin.url).hostname;
-  if (!(host === 'dl.google.com' || host.endsWith('.google.com') || host.endsWith('.gvt1.com'))) {
-    throw new HttpError(502, `The download was redirected to ${host}, which isn't Google's.`);
   }
   const chunks: Buffer[] = [];
   let size = 0;
@@ -92,9 +127,9 @@ function safeName(name: string): string {
 }
 
 /**
- * Extracts a zip held in memory into `dest`, keeping Unix permissions (adb must stay
- * executable) and symlinks that point inside the archive. Stored and deflated entries only,
- * with each entry's CRC checked; enough for Google's platform-tools zip.
+ * Extracts a zip held in memory into the empty folder `dest`, keeping Unix permissions (adb must
+ * stay executable). Stored and deflated entries only, each CRC-checked; symlinks are refused
+ * (Google's zip has none), so no write can follow a link out of `dest`.
  */
 export async function extractZip(buf: Buffer, dest: string): Promise<void> {
   let eocd = -1;
@@ -137,45 +172,57 @@ export async function extractZip(buf: Buffer, dest: string): Promise<void> {
     if (data.length !== size || crc32(data) !== crc)
       throw new Error(`Corrupt file in zip: ${name}`);
     await mkdir(path.dirname(target), { recursive: true });
-    if ((mode & S_IFMT) === S_IFLNK) {
-      const link = data.toString('utf8');
-      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(name), link));
-      if (path.posix.isAbsolute(link) || resolved.startsWith('..')) {
-        throw new Error(`Unsafe link in zip: ${name}`);
-      }
-      await symlink(link, target);
-      continue;
-    }
-    await writeFile(target, data);
+    if ((mode & S_IFMT) === S_IFLNK) throw new Error(`Links in the zip are not supported: ${name}`);
+    // wx: never overwrite, so a repeated name in the zip can't replace a file already written.
+    await writeFile(target, data, { flag: 'wx' });
     await chmod(target, mode & 0o777 || 0o644);
   }
 }
 
 /**
- * Downloads, checks and unpacks platform tools into `dir` (replacing an earlier copy there),
- * and returns the path of its adb. The new copy is unpacked beside `dir` first, so a failed
- * download or unpack leaves any earlier copy in place.
+ * Makes `dir` hold Google's platform tools and returns its adb. A working copy already there is
+ * used as it is. Otherwise the zip is downloaded and checked, unpacked into a staging folder
+ * beside `dir`, and its adb run; only a copy that runs is moved into place, so a failure at any
+ * step leaves `dir` as it was. A broken earlier copy is moved aside only once the new one is
+ * ready.
  */
 export async function installPlatformTools(
   dir: string,
   fetchFn: Fetch = fetch,
   pin: { url: string; bytes: number; sha1: string } = PLATFORM_TOOLS,
+  runs: (adbPath: string) => Promise<boolean> = adbRuns,
 ): Promise<string> {
+  const adb = path.join(dir, 'adb');
+  if (await runs(adb)) return adb;
   const zip = await downloadPlatformTools(fetchFn, pin);
   const parent = path.dirname(dir);
   await mkdir(parent, { recursive: true });
   const staging = await mkdtemp(path.join(parent, '.install-'));
   try {
-    await extractZip(zip, staging);
+    try {
+      await extractZip(zip, staging);
+    } catch (err) {
+      throw new HttpError(500, `Could not unpack platform tools: ${(err as Error).message}`);
+    }
     // Google's zip holds a single platform-tools/ folder.
     const unpacked = path.join(staging, 'platform-tools');
-    await rm(dir, { recursive: true, force: true });
-    await rename(unpacked, dir);
-  } catch (err) {
-    if (err instanceof HttpError) throw err;
-    throw new HttpError(500, `Could not unpack platform tools: ${(err as Error).message}`);
+    if (!(await runs(path.join(unpacked, 'adb')))) {
+      throw new HttpError(
+        500,
+        "The downloaded adb doesn't run on this computer. Install platform tools yourself and choose its adb under Settings….",
+      );
+    }
+    try {
+      await rename(unpacked, dir);
+    } catch {
+      // Taken meanwhile (another copy of the app) or left broken by an earlier attempt.
+      if (await runs(adb)) return adb;
+      const aside = path.join(staging, 'replaced');
+      await rename(dir, aside);
+      await rename(unpacked, dir);
+    }
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
-  return path.join(dir, 'adb');
+  return adb;
 }

@@ -2,12 +2,10 @@ import { createHash } from 'node:crypto';
 import {
   access,
   constants,
-  lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
-  readlink,
   rm,
   stat,
   writeFile,
@@ -79,14 +77,13 @@ const toolsZip = (version = '37.0.3') =>
     { name: 'platform-tools/' },
     {
       name: 'platform-tools/adb',
-      data: `#!/bin/sh\necho "Version ${version}"\n`,
+      data: `#!/bin/sh\necho "Android Debug Bridge version 1.0.41"\necho "Version ${version}"\n`,
       mode: 0o100755,
       deflate: true,
     },
     { name: 'platform-tools/NOTICE.txt', data: 'Apache 2.0', deflate: true },
     { name: 'platform-tools/lib64/' },
     { name: 'platform-tools/lib64/libc++.so', data: 'lib' },
-    { name: 'platform-tools/adb-link', data: 'adb', mode: 0o120777 },
   ]);
 
 const pinFor = (buf: Buffer) => ({
@@ -118,7 +115,7 @@ afterEach(async () => {
 });
 
 describe('extractZip', () => {
-  it('unpacks stored and deflated files, folders, permissions and inner links', async () => {
+  it('unpacks stored and deflated files, folders and permissions', async () => {
     await extractZip(toolsZip(), dir);
     const adb = path.join(dir, 'platform-tools', 'adb');
     await access(adb, constants.X_OK);
@@ -129,21 +126,28 @@ describe('extractZip', () => {
     expect(await readFile(path.join(dir, 'platform-tools', 'lib64', 'libc++.so'), 'utf8')).toBe(
       'lib',
     );
-    const link = path.join(dir, 'platform-tools', 'adb-link');
-    expect((await lstat(link)).isSymbolicLink()).toBe(true);
-    expect(await readlink(link)).toBe('adb');
   });
 
   it('refuses entries that would land outside the folder', async () => {
     for (const name of ['../escape', '/abs/file', 'a/../../b', 'a\\b']) {
       await expect(extractZip(makeZip([{ name, data: 'x' }]), dir)).rejects.toThrow(/Unsafe path/);
     }
+    // Links aren't created at all, even ones that would stay inside.
+    for (const target of ['../../etc/passwd', '/etc/passwd', 'adb']) {
+      await expect(
+        extractZip(makeZip([{ name: 'l', data: target, mode: 0o120777 }]), dir),
+      ).rejects.toThrow(/Links in the zip are not supported/);
+    }
+    // A repeated name can't overwrite a file already written.
     await expect(
-      extractZip(makeZip([{ name: 'l', data: '../../etc/passwd', mode: 0o120777 }]), dir),
-    ).rejects.toThrow(/Unsafe link/);
-    await expect(
-      extractZip(makeZip([{ name: 'l', data: '/etc/passwd', mode: 0o120777 }]), dir),
-    ).rejects.toThrow(/Unsafe link/);
+      extractZip(
+        makeZip([
+          { name: 'f', data: 'one' },
+          { name: 'f', data: 'two' },
+        ]),
+        dir,
+      ),
+    ).rejects.toThrow(/EEXIST/);
   });
 
   it('refuses a damaged file or something that is not a zip', async () => {
@@ -174,11 +178,8 @@ describe('downloadPlatformTools', () => {
     );
   });
 
-  it('refuses a redirect away from Google and a failed request', async () => {
+  it('refuses a failed request', async () => {
     const zip = toolsZip();
-    await expect(
-      downloadPlatformTools(serving(zip, 'https://evil.example/zip'), pinFor(zip)),
-    ).rejects.toThrow(/isn't Google's/);
     await expect(downloadPlatformTools(serving(zip, undefined, 404), pinFor(zip))).rejects.toThrow(
       /HTTP 404/,
     );
@@ -186,31 +187,88 @@ describe('downloadPlatformTools', () => {
       downloadPlatformTools(async () => Promise.reject(new Error('offline')), pinFor(zip)),
     ).rejects.toThrow(/offline/);
   });
+
+  it('checks each redirect before following it, so other hosts are never contacted', async () => {
+    const zip = toolsZip();
+    const asked: string[] = [];
+    const redirect = (to: string) =>
+      ({ ok: false, status: 302, headers: new Headers({ location: to }) }) as unknown as Response;
+    const chain = (hops: Record<string, string>) => async (url: string) => {
+      asked.push(url);
+      return hops[url] ? redirect(hops[url]) : serving(zip)();
+    };
+    const start = pinFor(zip).url;
+    // Off Google and back again: the outside host is refused before it's asked.
+    await expect(
+      downloadPlatformTools(
+        chain({ [start]: 'https://evil.example/x', 'https://evil.example/x': start }),
+        pinFor(zip),
+      ),
+    ).rejects.toThrow(/isn't Google's/);
+    expect(asked).toEqual([start]);
+    // Plain HTTP is refused too, and Google's own hops are followed.
+    asked.length = 0;
+    await expect(
+      downloadPlatformTools(chain({ [start]: 'http://dl.google.com/x' }), pinFor(zip)),
+    ).rejects.toThrow(/isn't Google's/);
+    asked.length = 0;
+    const cdn = 'https://redirector.gvt1.com/edgedl/test.zip';
+    expect((await downloadPlatformTools(chain({ [start]: cdn }), pinFor(zip))).equals(zip)).toBe(
+      true,
+    );
+    expect(asked).toEqual([start, cdn]);
+    // A loop stops.
+    await expect(downloadPlatformTools(chain({ [start]: start }), pinFor(zip))).rejects.toThrow(
+      /too many redirects/,
+    );
+  });
 });
 
 describe('installPlatformTools', () => {
-  it('installs into the folder, replacing an earlier copy, and returns its adb', async () => {
-    const target = path.join(dir, 'data', 'platform-tools');
-    await mkdir(target, { recursive: true });
-    await writeFile(path.join(target, 'stale'), 'old');
+  const target = () => path.join(dir, 'data', 'platform-tools-37.0.3');
+  const failFetch = async (): Promise<Response> => {
+    throw new Error('should not download');
+  };
+
+  it('installs into the folder and returns its adb, leaving no staging folder', async () => {
     const zip = toolsZip();
-    const adb = await installPlatformTools(target, serving(zip), pinFor(zip));
-    expect(adb).toBe(path.join(target, 'adb'));
+    const adb = await installPlatformTools(target(), serving(zip), pinFor(zip));
+    expect(adb).toBe(path.join(target(), 'adb'));
     await access(adb, constants.X_OK);
-    await expect(access(path.join(target, 'stale'))).rejects.toThrow();
-    // No staging folder is left beside it.
-    expect(await readdir(path.dirname(target))).toEqual(['platform-tools']);
+    expect(await readdir(path.dirname(target()))).toEqual(['platform-tools-37.0.3']);
   });
 
-  it('keeps an earlier copy when the download is wrong', async () => {
-    const target = path.join(dir, 'data', 'platform-tools');
-    await mkdir(target, { recursive: true });
-    await writeFile(path.join(target, 'adb'), 'old adb');
+  it('uses a working copy already there without downloading or touching it', async () => {
+    const zip = toolsZip();
+    await installPlatformTools(target(), serving(zip), pinFor(zip));
+    await writeFile(path.join(target(), 'marker'), 'kept');
+    expect(await installPlatformTools(target(), failFetch, pinFor(zip))).toBe(
+      path.join(target(), 'adb'),
+    );
+    expect(await readFile(path.join(target(), 'marker'), 'utf8')).toBe('kept');
+  });
+
+  it('replaces a broken earlier copy only once the new one runs', async () => {
+    await mkdir(target(), { recursive: true });
+    await writeFile(path.join(target(), 'adb'), 'not a program');
+    const zip = toolsZip();
+    const adb = await installPlatformTools(target(), serving(zip), pinFor(zip));
+    expect(await readFile(adb, 'utf8')).toContain('Android Debug Bridge');
+    expect(await readdir(path.dirname(target()))).toEqual(['platform-tools-37.0.3']);
+  });
+
+  it("keeps an earlier copy when the download is wrong or its adb won't run", async () => {
+    await mkdir(target(), { recursive: true });
+    await writeFile(path.join(target(), 'adb'), 'old adb');
     const zip = toolsZip();
     await expect(
-      installPlatformTools(target, serving(Buffer.alloc(zip.length, 1)), pinFor(zip)),
-    ).rejects.toThrow();
-    expect(await readFile(path.join(target, 'adb'), 'utf8')).toBe('old adb');
+      installPlatformTools(target(), serving(Buffer.alloc(zip.length, 1)), pinFor(zip)),
+    ).rejects.toThrow(/does not match/);
+    await expect(
+      installPlatformTools(target(), serving(zip), pinFor(zip), async () => false),
+    ).rejects.toThrow(/doesn't run on this computer/);
+    expect(await readFile(path.join(target(), 'adb'), 'utf8')).toBe('old adb');
+    expect(await readdir(path.dirname(target()))).toEqual(['platform-tools-37.0.3']);
   });
 });
 
@@ -223,13 +281,13 @@ describe('where and when', () => {
 
   it('goes in the XDG data folder, ignoring a relative XDG_DATA_HOME', () => {
     expect(platformToolsDir({}, '/home/u')).toBe(
-      '/home/u/.local/share/pgmac-android-transfer/platform-tools',
+      '/home/u/.local/share/pgmac-android-transfer/platform-tools-37.0.3',
     );
     expect(platformToolsDir({ XDG_DATA_HOME: '/d' }, '/home/u')).toBe(
-      '/d/pgmac-android-transfer/platform-tools',
+      '/d/pgmac-android-transfer/platform-tools-37.0.3',
     );
     expect(platformToolsDir({ XDG_DATA_HOME: 'rel' }, '/home/u')).toBe(
-      '/home/u/.local/share/pgmac-android-transfer/platform-tools',
+      '/home/u/.local/share/pgmac-android-transfer/platform-tools-37.0.3',
     );
   });
 });

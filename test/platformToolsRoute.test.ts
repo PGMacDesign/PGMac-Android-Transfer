@@ -91,18 +91,25 @@ describe('POST /api/adb/platform-tools', () => {
     expect(after.adb.found).toBe(true);
   });
 
-  it('reports a failed download and leaves the adb setting alone', async () => {
+  it('reports a failed download, leaves the adb setting alone, and tries again next time', async () => {
+    let calls = 0;
     const a = await start({
       offer: true,
-      installAdb: async () => {
-        throw new Error('The download does not match the file Google published. Try again.');
+      installAdb: async (target) => {
+        calls++;
+        if (calls === 1) {
+          throw new Error('The download does not match the file Google published. Try again.');
+        }
+        return fakeAdb(target);
       },
     });
     const r = await install(a);
     expect(r.statusCode).toBeGreaterThanOrEqual(500);
     expect(r.json()).toMatchObject({ error: expect.stringContaining('does not match') });
     expect((await snapshot(a)).settings.adbPath).toBeNull();
-    // A later attempt runs again rather than reusing the failure.
-    expect((await install(a)).statusCode).toBeGreaterThanOrEqual(500);
+    const again = await install(a);
+    expect(again.statusCode).toBe(200);
+    expect(calls).toBe(2);
+    expect((again.json() as AdbStatus).found).toBe(true);
   });
 });

@@ -23,7 +23,7 @@ describe('adbCandidates', () => {
       '/asr/platform-tools/adb',
       '/home/u/Library/Android/sdk/platform-tools/adb',
       '/home/u/Android/Sdk/platform-tools/adb',
-      '/home/u/.local/share/pgmac-android-transfer/platform-tools/adb',
+      '/home/u/.local/share/pgmac-android-transfer/platform-tools-37.0.3/adb',
     ]);
   });
 

@@ -217,10 +217,7 @@ function Workspace() {
   };
 
   const adbInstalled = (s: AdbStatus) =>
-    showToast(
-      `Installed Google’s platform tools${s.version ? ` (adb ${s.version})` : ''}. Pair again to continue.`,
-      'ok',
-    );
+    showToast(`Installed Google’s platform tools${s.version ? ` (adb ${s.version})` : ''}.`, 'ok');
 
   const submitCode = async (req: PairCodeRequest) => {
     try {
@@ -643,7 +640,13 @@ function Workspace() {
           onClose={closeModal}
           download={snap.adb.download}
           onInstallAdb={api.installPlatformTools}
-          onAdbInstalled={adbInstalled}
+          onAdbInstalled={(s) => {
+            adbInstalled(s);
+            // The failure that offered the download is over: QR tries again with the new adb,
+            // and code pairing goes back to its form.
+            if (pairing?.mode === 'qr') startQr();
+            else api.pairCancel().catch(() => undefined);
+          }}
         />
       ) : null}
       {modal?.kind === 'conflict' ? (
