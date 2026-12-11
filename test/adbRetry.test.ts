@@ -43,10 +43,16 @@ describe('Adb.pair', () => {
     expect(exec).toHaveBeenCalledTimes(1);
   });
 
-  it('stops retrying once the caller no longer wants the result', async () => {
+  it('stops retrying when the caller cancels during the pause between attempts', async () => {
     const { adb, exec } = adbWith('linux', [NO_ROUTE_PAIR, 'Successfully paired']);
-    const res = await adb.pair('192.168.1.51:42599', '123456', () => false);
-    expect(res.ok).toBe(false);
+    let wanted = true;
+    const p = adb.pair('192.168.1.51:42599', '123456', () => wanted);
+    // The first attempt failed with no-route and the retry is waiting out its pause.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(exec).toHaveBeenCalledTimes(1);
+    wanted = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await p).ok).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
   });
 });
