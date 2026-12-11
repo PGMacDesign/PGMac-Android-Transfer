@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   AdbStatus,
   Candidate,
@@ -672,6 +672,112 @@ export function DownloadsModal({
           >
             {saving ? <Spinner /> : null}
             Save
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------ diagnostics
+
+/**
+ * Shows the diagnostics text before it's copied, so the user sees exactly what they'd share.
+ * The text stays selectable for copying by hand where the clipboard is refused.
+ */
+export function DiagnosticsModal({
+  load,
+  onCopied,
+  onClose,
+}: {
+  load: () => Promise<string>;
+  onCopied: () => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  // Collected once per opening: the parent re-renders on every server update, each time with a
+  // new `load` function.
+  const loadOnce = useRef(load);
+
+  useEffect(() => {
+    let live = true;
+    loadOnce.current().then(
+      (t) => live && setText(t),
+      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const copy = async () => {
+    if (text === null) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      onCopied();
+      onClose();
+    } catch {
+      setCopyFailed(true);
+      area.current?.focus();
+      area.current?.select();
+    }
+  };
+
+  return (
+    <Modal onDismiss={onClose}>
+      <div
+        className="dialog padded diagnostics"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Copy diagnostics"
+      >
+        <h2>Copy diagnostics</h2>
+        <div className="dlg-sub">
+          Your adb setup, network interfaces and recent pairing and connection attempts, to send
+          with a bug report. Your home folder, phone serials and the last part of each IP address
+          are hidden, and pairing codes, passwords and file names are never included.
+        </div>
+        {error ? (
+          <div className="alert" role="alert">
+            <Icon name="error" fill />
+            <span>{error}</span>
+          </div>
+        ) : text === null ? (
+          <div className="diagnostics-loading">
+            <Spinner /> Collecting…
+          </div>
+        ) : (
+          <textarea
+            ref={area}
+            className="diagnostics-text"
+            value={text}
+            readOnly
+            spellCheck={false}
+            aria-label="Diagnostics"
+          />
+        )}
+        {copyFailed ? (
+          <div className="alert" role="alert">
+            <Icon name="info" fill />
+            <span>
+              Couldn’t copy automatically. The text is selected: copy it with your keyboard.
+            </span>
+          </div>
+        ) : null}
+        <div className="row-end">
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+          <button
+            className="btn primary"
+            onClick={() => void copy()}
+            disabled={text === null}
+            autoFocus
+          >
+            Copy
           </button>
         </div>
       </div>

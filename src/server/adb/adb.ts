@@ -101,6 +101,47 @@ export interface ExecOptions {
   signal?: AbortSignal;
 }
 
+/** One finished adb command, as kept for diagnostics. Secrets are already cut out. */
+export interface AdbTraceEntry {
+  /** The command after `adb`, with a pairing code or password replaced by `[code]`. */
+  args: string[];
+  code: number | null;
+  timedOut: boolean;
+  ms: number;
+  /** stdout and stderr, trimmed and cut to a few hundred characters. */
+  output: string;
+}
+
+/**
+ * Commands worth keeping: the ones that pair and connect phones, and the adb checks. Polled
+ * commands (`devices`, `mdns services`, `get-state`) would flood the log, and device commands
+ * (`-s <serial> shell ...`) carry file names, so they're left out.
+ */
+const traced = (args: string[]) =>
+  args[0] === 'pair' ||
+  args[0] === 'connect' ||
+  args[0] === 'disconnect' ||
+  args[0] === 'version' ||
+  (args[0] === 'mdns' && args[1] === 'check');
+
+/** Cuts a pairing secret (the third argument of `adb pair`) out of a command and its output. */
+export function traceEntry(
+  args: string[],
+  r: { code: number | null; stdout: string; stderr: string; timedOut: boolean },
+  ms: number,
+): AdbTraceEntry {
+  const secret = args[0] === 'pair' ? args[2] : undefined;
+  const hide = (t: string) => (secret ? t.split(secret).join('[code]') : t);
+  const output = hide(`${r.stdout}\n${r.stderr}`.trim().replace(/\s*\n\s*/g, ' | '));
+  return {
+    args: secret ? [args[0]!, args[1]!, '[code]', ...args.slice(3)] : [...args],
+    code: r.code,
+    timedOut: r.timedOut,
+    ms,
+    output: output.length > 400 ? `${output.slice(0, 400)}…` : output,
+  };
+}
+
 /**
  * Thin wrapper over the adb CLI. Arguments are passed as an argv array (never through a
  * local shell); commands that run on the device go through `shell()` with explicit quoting.
@@ -110,6 +151,8 @@ export class Adb {
   platform: Platform = currentPlatform();
   /** Null until adb is found; `POST /api/adb/recheck` can set it later. */
   bin: string | null;
+  /** Called after each pairing, connecting or adb check command (see `traced`). */
+  onTrace: ((entry: AdbTraceEntry) => void) | null = null;
   constructor(bin: string | null) {
     this.bin = bin;
   }
@@ -120,6 +163,23 @@ export class Adb {
   }
 
   exec(args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
+    const trace = this.onTrace;
+    if (!trace || !traced(args)) return this.run(args, opts);
+    const started = Date.now();
+    return this.run(args, opts).then(
+      (r) => {
+        trace(traceEntry(args, r, Date.now() - started));
+        return r;
+      },
+      (err: Error) => {
+        const r = { code: null, stdout: '', stderr: err.message, timedOut: false };
+        trace(traceEntry(args, r, Date.now() - started));
+        throw err;
+      },
+    );
+  }
+
+  private run(args: string[], opts: ExecOptions): Promise<ExecResult> {
     let bin: string;
     try {
       bin = this.requireBin();

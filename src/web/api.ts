@@ -106,6 +106,7 @@ export const api = {
 
   settings: (patch: Partial<Settings>) => post<Settings>('/api/settings', patch),
   quit: () => post<Ok>('/api/quit'),
+  diagnostics: () => request<{ text: string }>('GET', '/api/diagnostics'),
 };
 
 export function errorMessage(err: unknown): string {

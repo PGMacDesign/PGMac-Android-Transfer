@@ -13,6 +13,7 @@ import {
   ConfirmModal,
   ConflictModal,
   DevicePickerModal,
+  DiagnosticsModal,
   DownloadsModal,
   PairModal,
   SearchingModal,
@@ -49,6 +50,7 @@ type ModalState =
     }
   | { kind: 'settings' }
   | { kind: 'downloads' }
+  | { kind: 'diagnostics' }
   | null;
 
 startStore();
@@ -486,6 +488,9 @@ function Workspace() {
         return setModal({ kind: 'downloads' });
       case 'pair':
         return openPair();
+      case 'diagnostics':
+        setMenuOpen(false);
+        return setModal({ kind: 'diagnostics' });
       case 'quitServer':
         api.quit().then(() => setQuit(true), fail);
         return;
@@ -658,6 +663,13 @@ function Workspace() {
             showToast(`Downloads folder set to ${dir}.`, 'ok');
           }}
           onCancel={closeModal}
+        />
+      ) : null}
+      {modal?.kind === 'diagnostics' ? (
+        <DiagnosticsModal
+          load={() => api.diagnostics().then((r) => r.text)}
+          onCopied={() => showToast('Diagnostics copied.', 'ok')}
+          onClose={closeModal}
         />
       ) : null}
       {modal?.kind === 'confirm' ? (

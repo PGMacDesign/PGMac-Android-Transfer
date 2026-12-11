@@ -5,7 +5,13 @@ export const QUIT_SERVER_LABEL = 'Quit server';
 
 /** What a menu item does, passed back through MenuList's `onSelect`. */
 export type AppMenuAction =
-  `theme:${ThemePref}` | `density:${Density}` | 'settings' | 'downloads' | 'pair' | 'quitServer';
+  | `theme:${ThemePref}`
+  | `density:${Density}`
+  | 'settings'
+  | 'downloads'
+  | 'pair'
+  | 'diagnostics'
+  | 'quitServer';
 
 export interface AppMenuState {
   theme: ThemePref;
@@ -41,6 +47,7 @@ export function appMenuItems(s: AppMenuState): MenuEntry[] {
     item('settings', 'Settings…', 'settings'),
     item('downloads', 'Downloads folder…', 'download'),
     item('pair', 'Pair a new device…', 'qr_code_2', !s.adbFound),
+    item('diagnostics', 'Copy diagnostics…', 'content_copy'),
   ];
   if (!s.desktop) {
     items.push({ kind: 'sep' }, item('quitServer', QUIT_SERVER_LABEL, 'power_settings_new'));
