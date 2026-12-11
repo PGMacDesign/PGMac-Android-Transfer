@@ -64,6 +64,7 @@ export class PairingManager {
   private current: Attempt | null = null;
   /** Bumped by every start and cancel; a start that waited checks it's still the latest. */
   private starts = 0;
+  private inFlight = 0;
 
   constructor(deps: PairingDeps) {
     this.deps = deps;
@@ -280,7 +281,24 @@ export class PairingManager {
     return { ...a.snap };
   }
 
+  /**
+   * True while `adb pair` or the connection after it is still running, including for an attempt
+   * already cancelled or replaced: its adb commands run to the end either way.
+   */
+  busy(): boolean {
+    return this.inFlight > 0;
+  }
+
   private async pairAndConnect(a: Attempt, host: string, port: number, code: string) {
+    this.inFlight++;
+    try {
+      await this.pairAndConnectOnce(a, host, port, code);
+    } finally {
+      this.inFlight--;
+    }
+  }
+
+  private async pairAndConnectOnce(a: Attempt, host: string, port: number, code: string) {
     const res = await this.deps.adb
       .pair(`${host}:${port}`, code, () => this.isLive(a))
       .catch((err: Error): PairFailure => ({ ok: false, error: err.message }));

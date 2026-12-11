@@ -449,9 +449,9 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       throw new HttpError(409, 'End the session before restarting the adb server.');
     }
     const p = pairing.snapshot()?.status;
-    // A 'success' snapshot outlives its pairing; the connection it leads to shows in the
-    // session state checked above.
-    if (p === 'waiting' || p === 'pairing') {
+    // A 'success' snapshot outlives its pairing, so what counts is adb pair or the connection
+    // after it still running (`busy`), even for an attempt the user already closed.
+    if (p === 'waiting' || p === 'pairing' || pairing.busy()) {
       throw new HttpError(409, 'Wait for pairing to finish before restarting the adb server.');
     }
     if (activeJobCount(queue.jobs()) > 0) {

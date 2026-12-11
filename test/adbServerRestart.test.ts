@@ -172,6 +172,47 @@ describe('pairing offers a server restart only when it would help', () => {
     // A QR attempt with mDNS working starts normally.
     expect((await pairing.startQr()).status).toBe('waiting');
   });
+
+  it('stays busy until adb pair and the connection after it finish, even once cancelled', async () => {
+    const adb = new FakeAdb();
+    let pairDone: (r: PairCheck) => void = () => undefined;
+    adb.pair = () => new Promise<PairCheck>((resolve) => (pairDone = resolve));
+    let connected: () => void = () => undefined;
+    const slowSession: PairingSession = {
+      isConnected: () => false,
+      connectAfterPairing: () =>
+        new Promise<SessionSnapshot>((resolve) => {
+          connected = () => resolve({ device: { model: 'Pixel' } } as SessionSnapshot);
+        }),
+    };
+    const pairing = new PairingManager({
+      adb,
+      hub: recordingHub().hub,
+      session: slowSession,
+      timeoutMs: 3000,
+      pollMs: 100,
+      log: () => undefined,
+    });
+    const code = { host: '10.0.0.2', port: 41827, code: '123456' };
+    expect(pairing.busy()).toBe(false);
+    // Cancelled while adb pair runs: still busy until the command returns.
+    await pairing.pairWithCode(code);
+    expect(pairing.busy()).toBe(true);
+    pairing.cancel();
+    expect(pairing.busy()).toBe(true);
+    pairDone({ ok: false, error: 'Wrong pairing code.' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.busy()).toBe(false);
+    // Paired: 'success' shows while the connection is still being set up, and that's busy too.
+    await pairing.pairWithCode(code);
+    pairDone({ ok: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.snapshot()?.status).toBe('success');
+    expect(pairing.busy()).toBe(true);
+    connected();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.busy()).toBe(false);
+  });
 });
 
 describe('POST /api/adb/restart-server', () => {
@@ -237,19 +278,24 @@ describe('POST /api/adb/restart-server', () => {
     expect((await post('/api/session/start')).json()).toMatchObject({ result: 'connected' });
   });
 
-  it('is allowed after a successful pairing once the session has ended, not during pairing', async () => {
+  it('is refused while pairing or its connection runs, and allowed once it has finished', async () => {
     const spy = vi.spyOn(Adb.prototype, 'restartServer').mockResolvedValue(undefined);
     const snap = vi.spyOn(PairingManager.prototype, 'snapshot');
-    // A success snapshot stays after its pairing; with the session idle, that's no reason to wait.
-    snap.mockReturnValue({ status: 'success' } as ReturnType<PairingManager['snapshot']>);
-    expect((await restart()).statusCode).toBe(200);
-    expect(spy).toHaveBeenCalledTimes(1);
+    const busy = vi.spyOn(PairingManager.prototype, 'busy');
     for (const status of ['waiting', 'pairing'] as const) {
       snap.mockReturnValue({ status } as ReturnType<PairingManager['snapshot']>);
-      const r = await restart();
-      expect(r.statusCode, status).toBe(409);
-      expect(r.json().error).toContain('pairing');
+      expect((await restart()).statusCode, status).toBe(409);
     }
+    // 'success' while the connection after pairing is still being set up.
+    snap.mockReturnValue({ status: 'success' } as ReturnType<PairingManager['snapshot']>);
+    busy.mockReturnValue(true);
+    const r = await restart();
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toContain('pairing');
+    expect(spy).not.toHaveBeenCalled();
+    // A success snapshot left over from a finished pairing, with the session idle.
+    busy.mockReturnValue(false);
+    expect((await restart()).statusCode).toBe(200);
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
