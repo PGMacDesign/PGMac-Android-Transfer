@@ -181,6 +181,12 @@ export function sumSizes(out: string): { bytes: number; files: number } {
 export const ADB_BLOCKED_ERROR =
   'macOS is blocking adb from your local network. Quit any tools using adb, run `adb kill-server && adb start-server` in Terminal, then try again.';
 
+/** An adb older than platform tools 30 has no `pair` command and can't pair over WiFi. */
+export const ADB_TOO_OLD_ERROR =
+  'This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. Install the latest platform tools, choose that adb under Settings…, then try again.';
+
+export const noPairCommand = (out: string): boolean => /unknown command\s+pair\b/i.test(out);
+
 const NO_ROUTE = /no route to host/i;
 
 /** Whether adb's output reports "No route to host". */
@@ -197,6 +203,7 @@ export function parsePairResult(
   platform: Platform = currentPlatform(),
 ): { ok: true } | { ok: false; error: string } {
   if (/Successfully paired/i.test(out)) return { ok: true };
+  if (noPairCommand(out)) return { ok: false, error: ADB_TOO_OLD_ERROR };
   if (lanBlocked(out, platform)) return { ok: false, error: ADB_BLOCKED_ERROR };
   const failed = /Failed:\s*(.+)/i.exec(out)?.[1]?.trim();
   if (failed && /password|wrong/i.test(failed)) {

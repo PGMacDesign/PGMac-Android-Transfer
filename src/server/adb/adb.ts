@@ -9,6 +9,7 @@ import {
   parseBattery,
   parseConnectOutcome,
   parseDevices,
+  noPairCommand,
   parseMdnsServices,
   parsePairResult,
   parseStatfs,
@@ -285,6 +286,17 @@ export class Adb {
 
   async disconnect(serial: string): Promise<void> {
     await this.exec(['disconnect', serial], { timeoutMs: 5000 }).catch(() => undefined);
+  }
+
+  /**
+   * False for an adb without the `pair` command (older than platform tools 30). Asked each
+   * time rather than remembered: the user can replace adb at the same path. Running `adb pair`
+   * with no arguments only prints usage, or "unknown command" on an old adb.
+   */
+  async supportsPair(): Promise<boolean> {
+    if (!this.bin) return true;
+    const r = await this.exec(['pair'], { timeoutMs: 5000 }).catch(() => null);
+    return !r || !noPairCommand(`${r.stdout}\n${r.stderr}`);
   }
 
   /** Retries on Linux after "No route to host" while `stillWanted` holds (see `retryOnNoRoute`). */

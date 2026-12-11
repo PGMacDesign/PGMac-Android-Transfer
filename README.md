@@ -140,6 +140,7 @@ Log out and back in. On the phone, turn on **Developer options > USB debugging**
 
 ### Troubleshooting on Linux
 
+- **"This adb is too old to pair over WiFi"**: the `adb` found is older than platform tools 30 and has no `pair` command. Ubuntu 22.04's and Pop!\_OS 22.04's `adb` package (version 28) is one. Install Google's platform tools as described in [adb on Linux](#adb-on-linux), then either remove the old one (`sudo apt remove adb`) so the app finds the new one, or pick it under **Settings… > Locate adb…**. `adb version` shows which one you have.
 - **"Could not reach the phone at that address"** right after the phone was found: the computer couldn't reach the phone's address, usually because a phone in WiFi power saving didn't answer the network lookup. The app retries for about 10 seconds; if it still fails, wake the phone, keep the Wireless debugging screen open and try again.
 - **The phone is never found:** check that you're using an adb with mDNS (see [adb on Linux](#adb-on-linux)) and that the firewall or router isn't blocking mDNS. Otherwise pair with a code and run `adb connect` as described there.
 

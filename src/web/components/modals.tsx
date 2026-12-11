@@ -217,9 +217,8 @@ function QrPane({ pairing, onRetry }: { pairing: PairingSnapshot | null; onRetry
             dangerouslySetInnerHTML={{ __html: pairing.qrSvg }}
           />
         ) : (
-          <div className="placeholder">
-            <Spinner size={18} />
-          </div>
+          // No code when the attempt failed before showing one (an adb that can't pair).
+          <div className="placeholder">{failed ? null : <Spinner size={18} />}</div>
         )}
         {timedOut || failed ? (
           <div className="overlay">
