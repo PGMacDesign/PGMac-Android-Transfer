@@ -454,7 +454,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     if (p === 'waiting' || p === 'pairing' || pairing.busy()) {
       throw new HttpError(409, 'Wait for pairing to finish before restarting the adb server.');
     }
-    if (activeJobCount(queue.jobs()) > 0) {
+    if (activeJobCount(queue.jobs()) > 0 || queue.stopping()) {
       throw new HttpError(409, 'Wait for transfers to finish before restarting the adb server.');
     }
     // Pairing is left as it is: the window that asked for this keeps showing the outcome.

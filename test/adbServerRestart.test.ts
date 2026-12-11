@@ -324,7 +324,15 @@ describe('POST /api/adb/restart-server', () => {
     const r = await restart();
     expect(r.statusCode).toBe(409);
     expect(r.json().error).toContain('transfers');
+    // A cancelled job whose process is still being stopped counts too.
+    vi.spyOn(TransferQueue.prototype, 'jobs').mockReturnValue([
+      { id: 'j1', status: 'cancelled' } as Job,
+    ]);
+    const stopping = vi.spyOn(TransferQueue.prototype, 'stopping').mockReturnValue(true);
+    expect((await restart()).statusCode).toBe(409);
     expect(spy).not.toHaveBeenCalled();
+    stopping.mockReturnValue(false);
+    expect((await restart()).statusCode).toBe(200);
   });
 
   it('is refused while a phone is connected, restarting nothing', async () => {

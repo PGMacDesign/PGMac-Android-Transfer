@@ -254,6 +254,14 @@ export class TransferQueue {
     return this.max;
   }
 
+  /**
+   * Whether any transfer process is still being stopped. A cancelled or failed job is marked so
+   * at once, while killing its process and removing its partial file go on in the background.
+   */
+  stopping(): boolean {
+    return this.stoppingCount() > 0;
+  }
+
   jobs(): Job[] {
     return [...this.entries.values()].map((e) => ({ ...e.job }));
   }
