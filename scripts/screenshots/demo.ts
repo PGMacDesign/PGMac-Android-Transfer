@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, open, utimes } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Adb, type ExecOptions, type ExecResult } from '../../src/server/adb/adb.ts';
+import type { MdnsService } from '../../src/server/adb/parse.ts';
 import { buildApp, type App } from '../../src/server/app.ts';
 import { VolumeMonitor } from '../../src/server/fs/volumes.ts';
 import { StateStore } from '../../src/server/stateStore.ts';
@@ -23,6 +24,9 @@ import type {
 export const DEMO_SERIAL = '192.0.2.10:37115';
 export const DEMO_MODEL = 'Pixel 9';
 const DEMO_ANDROID_VERSION = '16';
+
+/** Shown as the computer's free space, in place of the real disk's. */
+export const DEMO_MAC_STORAGE = { freeBytes: 612 * 1024 ** 3, totalBytes: 1024 ** 4 };
 
 const DAY = 86_400_000;
 /** Fixed dates keep the screenshots identical between runs. */
@@ -134,6 +138,11 @@ export class DemoAdb extends Adb {
     return this.tree.get(p)?.size ?? 0;
   }
 
+  /** Only the demo phone: the real lookups (including macOS `dns-sd`) could find a real one. */
+  override async mdnsServices(): Promise<MdnsService[]> {
+    return [];
+  }
+
   override async exec(args: string[], _opts: ExecOptions = {}): Promise<ExecResult> {
     const ok = (stdout = ''): ExecResult => ({ code: 0, stdout, stderr: '', timedOut: false });
     const [a0, a1, a2, a3] = args;
@@ -243,6 +252,10 @@ export async function buildDemoApp(port: number, webRoot?: string): Promise<Demo
   const home = await makeDemoHome();
   const token = randomBytes(16).toString('hex');
   const adb = new DemoAdb();
+  // Without a saved downloads folder the app asks the system for the user's real one.
+  const store = new StateStore(path.join(path.dirname(home), 'state.json'));
+  await store.load();
+  await store.setDownloadsDir(path.join(home, 'Downloads'));
   const app = await buildApp({
     config: {
       port,
@@ -256,7 +269,8 @@ export async function buildDemoApp(port: number, webRoot?: string): Promise<Demo
     webRoot,
     adb,
     resolveAdb: async () => '/demo/adb',
-    store: new StateStore(path.join(path.dirname(home), 'state.json')),
+    store,
+    macStorage: async () => DEMO_MAC_STORAGE,
     runner: new DemoRunner((p) => adb.sizeOf(p)),
     stagingRoot: path.join(path.dirname(home), 'staging'),
     volumes: new VolumeMonitor({ readMounts: async () => [], probe: async () => true }),

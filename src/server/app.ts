@@ -37,6 +37,7 @@ import type {
   ServerSnapshot,
   Settings,
   Side,
+  StorageInfo,
 } from '../shared/protocol.ts';
 
 export interface AppOptions {
@@ -48,6 +49,8 @@ export interface AppOptions {
   runner?: TransferRunner;
   /** Replaces the adb wrapper (the screenshot demo's fake phone). */
   adb?: Adb;
+  /** Replaces reading this computer's free space (the screenshot demo). */
+  macStorage?: () => Promise<StorageInfo | null>;
   /** Overrides adb discovery (tests); gets the effective adb path setting. */
   resolveAdb?: (explicit: string | undefined) => Promise<string | null>;
   /** Also accept requests proxied from the Vite dev server on port 5173. */
@@ -229,7 +232,8 @@ export async function buildApp(opts: AppOptions): Promise<App> {
   session.attachQueue(queue);
   const pairing = new PairingManager({ adb, hub, session });
 
-  let macStorage = await mac.storage();
+  const readMacStorage = opts.macStorage ?? (() => mac.storage());
+  let macStorage = await readMacStorage();
   const macInfo = () => ({ home: opts.home, platform, storage: macStorage });
   const snapshot = (): ServerSnapshot => ({
     adb: adbStatus,
@@ -246,7 +250,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     // Home can be on a network share; a hung statfs must not be joined by another.
     if (readingStorage) return;
     readingStorage = true;
-    macStorage = await mac.storage().finally(() => (readingStorage = false));
+    macStorage = await readMacStorage().finally(() => (readingStorage = false));
     hub.emit({ type: 'mac', mac: macInfo() });
   }, 30_000);
   macTimer.unref();

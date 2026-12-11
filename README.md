@@ -14,7 +14,7 @@ It uses Android's built-in **Wireless debugging** (ADB), so nothing gets install
 - Browse the phone's shared storage (`/sdcard`) and your computer side by side
 - Drag and drop files and folders in both directions, with multi-select
 - Drop files and folders from Finder or your Linux file manager onto either pane
-- **Download & Show in Finder** (**Download & Show in Files** on Linux) for phone items: copies them to your downloads folder and opens it with them selected
+- **Download & Show in Finder** (**Download & Show in Files** on Linux) for phone items: copies them to your downloads folder and opens it with them selected (on Linux, where the file manager supports it)
 - Parallel transfers (1 to 6 at once) with progress, speed, ETA, cancel and retry
 - Conflict handling per batch: Replace, Keep both (`name (1).ext`) or Skip
 - New folder, rename and delete on both sides (computer deletes go to the Trash)
@@ -162,8 +162,10 @@ Android turns Wireless debugging off when the phone switches WiFi networks. If S
 
 ## Copying to and from your file manager
 
-- **Drop in:** drag files or folders from Finder or your Linux file manager onto either pane, or onto a folder in it. The page uploads them to the local server, which keeps a temporary copy in its cache folder and then copies it into place with the same conflict handling, progress and cancel as any other transfer. `.DS_Store` and `._*` files are left out. Keep the window open until each item shows **Queued** or later: closing or reloading it mid-upload fails those items, and you'll need to drop them again. Drops onto the computer pane work without a phone connected.
-- **Copy out:** select phone items and choose **Download & Show in Finder** (**Download & Show in Files** on Linux) from the right-click menu or the toolbar. They're copied to your downloads folder, which opens with them selected once the copy finishes. On the computer pane, **Show in Finder** (**Show in Files**) reveals the items where they are. Change the folder under **Downloads folder…** in the menu.
+- **Drop in:** drag files or folders from Finder or your Linux file manager onto either pane, or onto a folder in it. They're copied into place with the same conflict handling, progress and cancel as any other transfer, and `.DS_Store` and `._*` files are left out. Drops onto the computer pane work without a phone connected.
+  - In the desktop app the app gets the dropped items' paths and copies them directly.
+  - In browser mode the page can't see paths, so it uploads the files to the local server, which keeps a temporary copy in its cache folder before copying it into place. Keep the tab open until each item shows **Queued** or later: closing or reloading it mid-upload fails those items, and you'll need to drop them again.
+- **Copy out:** select phone items and choose **Download & Show in Finder** (**Download & Show in Files** on Linux) from the right-click menu or the toolbar. They're copied to your downloads folder, which opens once the copy finishes, with them selected (on Linux, where the file manager supports selecting items; otherwise the folder just opens). On the computer pane, **Show in Finder** (**Show in Files**) reveals the items where they are. Change the folder under **Downloads folder…** in the menu.
 
 ## Settings
 
@@ -207,13 +209,13 @@ Giving the phone a reserved IP in your router makes `DEFAULT_DEVICE_IP` reliable
 See also the [macOS](#troubleshooting-on-macos) and [Linux](#troubleshooting-on-linux) sections.
 
 - **"Android platform tools are required"**: install adb ([macOS](#macos), [Linux](#adb-on-linux)), or set the adb path under **Settings…** (or `ADB_PATH`), then click **Check again**.
-- **Start Session finds nothing**: confirm Wireless debugging is on and the phone and computer are on the same network. Some routers block mDNS between devices; use **Pair a new device > Pairing code** in that case.
-- **"Port 4848 is already in use"** (browser mode): the server is probably already running. Open `http://127.0.0.1:4848`, or set a different `PORT`.
+- **Start Session finds nothing**: confirm Wireless debugging is on and the phone and computer are on the same network. Some routers block mDNS between devices. In that case pair with **Pair a new device > Pairing code**, then run `adb connect <IP>:<port>` with the address and port on the phone's main **Wireless debugging** screen (not the pairing dialog's), and click **Start Session**.
+- **"Port 4848 is already in use"** (browser mode): the server is probably already running. Open the `#token=` link it printed in its terminal (a bare `http://127.0.0.1:4848` has no token and can't reach the API), or set a different `PORT`.
 - **Can't see `Android/data`**: Android 11+ blocks other apps' private folders over ADB unless the phone is rooted.
 
 ## How it works
 
-A small Node server runs `adb` on your behalf and serves the UI. The page only sends paths; file contents go straight from `adb push`/`adb pull` to disk and never pass through the page, so file size isn't limited by the browser.
+A small Node server runs `adb` on your behalf and serves the UI. For transfers between the panes, and for drops in the desktop app, the page only sends paths: file contents go straight from `adb push`/`adb pull` to disk and never pass through the page, so file size isn't limited by the browser. Only browser-mode drops from a file manager upload file contents, as described under [Copying to and from your file manager](#copying-to-and-from-your-file-manager).
 
 - Each transfer writes to a hidden `.name.pgmac-partial` next to the destination and is renamed into place only when it finishes, so a cancelled or failed transfer never leaves a half-written file or destroys the file it was replacing.
 - The server only answers requests addressed to `127.0.0.1`/`localhost` on its own port and refuses cross-site requests, so other web pages can't use it to read or change your files.

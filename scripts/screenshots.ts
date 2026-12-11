@@ -1,6 +1,8 @@
 // Regenerates the README screenshots in docs/screenshots/ from the demo phone and demo home
 // folder in ./screenshots/demo.ts, so they never show anything from this computer. Run with
 // `npm run screenshots` (it builds the UI first). The browser is headless: no window opens.
+// First, as in the server entry: it sizes the thread pool before anything uses it.
+import '../src/server/threadpool.ts';
 import { rm, mkdir } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';

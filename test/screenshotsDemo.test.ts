@@ -1,30 +1,58 @@
 import os from 'node:os';
 import path from 'node:path';
 import { rm } from 'node:fs/promises';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ANDROID_FILES,
+  DEMO_MAC_STORAGE,
   DEMO_MODEL,
   DEMO_SERIAL,
   DemoAdb,
+  MAC_FILES,
   buildDemoApp,
   type DemoApp,
 } from '../scripts/screenshots/demo.ts';
+import type { FileEntry, ServerSnapshot } from '../src/shared/protocol.ts';
 
 const PORT = 4995;
 let demo: DemoApp;
 const H = () => ({ host: `127.0.0.1:${PORT}`, authorization: `Bearer ${demo.token}` });
 
-beforeAll(async () => {
+const get = async <T>(url: string): Promise<T> => {
+  const r = await demo.app.server.inject({ url, headers: H() });
+  expect(r.statusCode).toBe(200);
+  return r.json() as T;
+};
+const list = (side: 'android' | 'mac', p: string) =>
+  get<{ entries: FileEntry[] }>(`/api/fs/${side}/list?path=${encodeURIComponent(p)}`).then((r) =>
+    r.entries.map((e) => e.name).sort(),
+  );
+const startSession = async () => {
+  const r = await demo.app.server.inject({
+    method: 'POST',
+    url: '/api/session/start',
+    headers: H(),
+  });
+  expect(r.json()).toMatchObject({ result: 'connected' });
+};
+/** Names directly inside `dir` in a fixture list. */
+const childrenOf = (files: { path: string }[], dir: string) =>
+  files
+    .map((f) => f.path.replace(/\/$/, ''))
+    .filter((p) => path.posix.dirname(p) === dir)
+    .map((p) => path.posix.basename(p))
+    .sort();
+
+beforeEach(async () => {
   demo = await buildDemoApp(PORT);
 });
-afterAll(async () => {
+afterEach(async () => {
   await demo.app.shutdown();
   await rm(path.dirname(demo.home), { recursive: true, force: true });
 });
 
 describe('screenshot demo', () => {
-  it('answers the listing adb runs with the demo phone files', async () => {
+  it('answers the listing AndroidFs runs and finds no phone but the demo one', async () => {
     const adb = new DemoAdb();
     const r = await adb.shell(
       DEMO_SERIAL,
@@ -37,43 +65,37 @@ describe('screenshot demo', () => {
         .map((l) => l.split('\t')[3]),
     ).toEqual(['Camera', 'Screenshots']);
     expect(await adb.getprop(DEMO_SERIAL, 'ro.product.model')).toBe(DEMO_MODEL);
+    expect(await adb.mdnsServices()).toEqual([]);
+    expect((await adb.devices()).map((d) => d.serial)).toEqual([DEMO_SERIAL]);
   });
 
-  it('connects to the demo phone and lists both sides from demo data only', async () => {
-    const { app, home } = demo;
-    const start = await app.server.inject({
-      method: 'POST',
-      url: '/api/session/start',
-      headers: H(),
-    });
-    expect(start.json()).toMatchObject({ result: 'connected' });
-    const snap = await app.server.inject({ url: '/api/snapshot', headers: H() });
-    expect(snap.json()).toMatchObject({
-      session: { state: 'connected', device: { model: DEMO_MODEL } },
-    });
-
-    const android = await app.server.inject({
-      url: `/api/fs/android/list?path=${encodeURIComponent('/sdcard/DCIM/Camera')}`,
-      headers: H(),
-    });
-    const camera = ANDROID_FILES.filter((f) => /^DCIM\/Camera\/[^/]+$/.test(f.path));
-    expect((android.json() as { entries: unknown[] }).entries).toHaveLength(camera.length);
-
-    const mac = await app.server.inject({
-      url: `/api/fs/mac/list?path=${encodeURIComponent(path.join(home, 'Pictures'))}`,
-      headers: H(),
-    });
-    const names = (mac.json() as { entries: { name: string }[] }).entries.map((e) => e.name);
-    expect(names).toContain('Phone photos');
+  it('connects to the demo phone and lists exactly the fixture files on both sides', async () => {
+    await startSession();
+    expect(await list('android', '/sdcard/DCIM/Camera')).toEqual(
+      childrenOf(ANDROID_FILES, 'DCIM/Camera'),
+    );
+    expect(await list('mac', path.join(demo.home, 'Pictures'))).toEqual(
+      childrenOf(MAC_FILES, 'Pictures'),
+    );
   });
 
-  it("never shows this computer's home folder, user name or host name", async () => {
-    const snap = await demo.app.server.inject({ url: '/api/snapshot', headers: H() });
-    const text = snap.body;
-    expect(path.basename(demo.home)).toBe('demo');
-    for (const real of [os.homedir(), os.userInfo().username, os.hostname()]) {
-      expect(text).not.toContain(real);
-    }
-    expect(text).toContain(DEMO_MODEL);
+  it('builds its snapshot from demo values only, before and after connecting', async () => {
+    const check = (snap: ServerSnapshot) => {
+      expect(snap.mac.home).toBe(demo.home);
+      expect(path.basename(snap.mac.home)).toBe('demo');
+      expect(snap.mac.storage).toEqual(DEMO_MAC_STORAGE);
+      expect(snap.settings.downloadsDir).toBe(path.join(demo.home, 'Downloads'));
+      expect(snap.settings.defaultDeviceIp ?? null).toBeNull();
+      expect(snap.offlineVolumes).toEqual([]);
+      const text = JSON.stringify(snap);
+      for (const real of [os.homedir(), os.userInfo().username, os.hostname()]) {
+        expect(text).not.toContain(real);
+      }
+    };
+    check(await get<ServerSnapshot>('/api/snapshot'));
+    await startSession();
+    const after = await get<ServerSnapshot>('/api/snapshot');
+    check(after);
+    expect(after.session).toMatchObject({ state: 'connected', device: { model: DEMO_MODEL } });
   });
 });
