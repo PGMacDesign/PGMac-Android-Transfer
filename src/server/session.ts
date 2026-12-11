@@ -260,7 +260,8 @@ export class SessionManager {
     return [...targets.values()].map((t) => t.candidate);
   }
 
-  async connect(id: string): Promise<SessionSnapshot> {
+  /** `stillWanted` lets a caller with its own lifetime (a pairing attempt) stop the no-route retry. */
+  async connect(id: string, stillWanted: () => boolean = () => true): Promise<SessionSnapshot> {
     if (this.state !== 'idle') {
       throw new HttpError(409, 'A session is already active. End it first.', 'CONFLICT');
     }
@@ -278,7 +279,7 @@ export class SessionManager {
       let serial = target.serial;
       if (!serial && target.connectAddr) {
         const res = await this.deps.adb.connect(target.connectAddr, undefined, {
-          stillWanted: () => gen === this.gen,
+          stillWanted: () => gen === this.gen && stillWanted(),
         });
         if (!res.ok)
           throw new Error(
@@ -338,7 +339,7 @@ export class SessionManager {
       if (match) {
         if (this.state === 'lost') await this.endLost();
         if (!stillWanted()) throw abandoned();
-        return this.connect(match.id);
+        return this.connect(match.id, stillWanted);
       }
       await sleep(1000);
     }

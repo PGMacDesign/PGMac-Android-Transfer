@@ -16,6 +16,8 @@ export interface NoRouteRetryOptions {
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// Monotonic, so a wall-clock change can't stretch or cut the window.
+const monotonicNow = () => performance.now();
 
 /**
  * Runs `attempt`, and on Linux runs it again while it fails with "No route to host", until it
@@ -31,7 +33,7 @@ export async function retryOnNoRoute<T>(
   attempt: () => Promise<{ value: T; noRoute: boolean }>,
   opts: NoRouteRetryOptions,
 ): Promise<T> {
-  const now = opts.now ?? Date.now;
+  const now = opts.now ?? monotonicNow;
   const sleep = opts.sleep ?? wait;
   const windowMs = opts.windowMs ?? NO_ROUTE_RETRY_MS;
   const gapMs = opts.gapMs ?? NO_ROUTE_RETRY_GAP_MS;
@@ -42,6 +44,7 @@ export async function retryOnNoRoute<T>(
     if (!noRoute || opts.platform !== 'linux') return value;
     if (now() + gapMs - start >= windowMs || !wanted()) return value;
     await sleep(gapMs);
-    if (!wanted()) return value;
+    // A timer can fire late, so the window is checked again before starting another attempt.
+    if (!wanted() || now() - start >= windowMs) return value;
   }
 }

@@ -69,6 +69,19 @@ describe('retryOnNoRoute', () => {
     expect(a.calls()).toBe(3);
   });
 
+  it('starts nothing after the window when a pause runs late', async () => {
+    const clock = fakeClock();
+    const a = scripted([NO_ROUTE], clock, 8500);
+    const p = retryOnNoRoute(a.attempt, {
+      platform: 'linux',
+      now: clock.now,
+      // Asked for 1s at 8.5s, woke at 10.2s.
+      sleep: async () => clock.advance(1700),
+    });
+    await p;
+    expect(a.calls()).toBe(1);
+  });
+
   it('returns the first success at once', async () => {
     const clock = fakeClock();
     const a = scripted([NO_ROUTE, NO_ROUTE, OK], clock);
