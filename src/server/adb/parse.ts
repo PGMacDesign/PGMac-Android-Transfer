@@ -1,3 +1,4 @@
+import os from 'node:os';
 import type {
   BatteryInfo,
   FileEntry,
@@ -186,13 +187,20 @@ export const ADB_BLOCKED_ERROR =
  * for this platform: Linux users search their package manager for "platform tools", find
  * nothing, and their distribution's `adb` package is usually the old one.
  */
-export function adbTooOldError(platform: Platform = currentPlatform()): string {
+export function adbTooOldError(
+  platform: Platform = currentPlatform(),
+  arch: string = os.arch(),
+): string {
+  const choose = 'choose that adb under Settings…, then try again.';
   const fix =
     platform === 'darwin'
-      ? 'Update it with `brew upgrade android-platform-tools` (or `brew install android-platform-tools`), choose that adb under Settings…, then try again.'
-      : platform === 'linux'
-        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old) and unzip it into ~/Android/Sdk, so its adb is ~/Android/Sdk/platform-tools/adb. The app uses that adb ahead of the one on your PATH: quit and reopen the app, then try again."
-        : "Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools, choose that adb under Settings…, then try again.";
+      ? `Update it with \`brew upgrade android-platform-tools\` (or \`brew install android-platform-tools\`), ${choose}`
+      : platform === 'linux' && arch === 'x64'
+        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old) and unzip it into ~/Android/Sdk, so its adb is ~/Android/Sdk/platform-tools/adb. The app uses that adb ahead of one on your PATH: quit and reopen the app, then try again. If this message comes back, choose ~/Android/Sdk/platform-tools/adb under Settings…."
+        : platform === 'linux'
+          ? // Google ships no arm64 Linux build: a newer distribution package is the way.
+            `Install a newer adb from your distribution (Ubuntu 24.04 or later: sudo apt install adb), ${choose}`
+          : `Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools, ${choose}`;
   return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${fix}`;
 }
 

@@ -61,7 +61,11 @@ describe('adbCandidates', () => {
 
   it('checks the Homebrew bin folders by default', () => {
     expect(HOMEBREW_BINS).toEqual(['/opt/homebrew/bin', '/usr/local/bin']);
-    const list = adbCandidates(undefined, { env: { PATH: LAUNCHD_PATH }, home: '/home/u' });
+    const list = adbCandidates(undefined, {
+      env: { PATH: LAUNCHD_PATH },
+      home: '/home/u',
+      platform: 'darwin',
+    });
     expect(list).toContain('/opt/homebrew/bin/adb');
     expect(list).toContain('/usr/local/bin/adb');
     expect(list.indexOf('/opt/homebrew/bin/adb')).toBeLessThan(list.indexOf('/usr/local/bin/adb'));
@@ -75,6 +79,7 @@ describe('resolveAdbPath', () => {
   let root: string;
   let brew: string;
   let home: string;
+  let sysPath: string[];
 
   async function fakeAdb(dir: string, mode = 0o755): Promise<string> {
     await mkdir(dir, { recursive: true });
@@ -89,6 +94,9 @@ describe('resolveAdbPath', () => {
     brew = path.join(root, 'homebrew', 'bin');
     home = path.join(root, 'home');
     await mkdir(home);
+    // Empty stand-ins for /usr/bin and /bin, so an adb installed on the host can't win.
+    sysPath = [path.join(root, 'sys', 'usr-bin'), path.join(root, 'sys', 'bin')];
+    for (const d of sysPath) await mkdir(d, { recursive: true });
   });
 
   afterEach(async () => {
@@ -98,7 +106,7 @@ describe('resolveAdbPath', () => {
   it("finds Homebrew's adb with launchd's PATH and no ANDROID_HOME", async () => {
     const brewAdb = await fakeAdb(brew);
     const found = await resolveAdbPath(undefined, {
-      env: { PATH: LAUNCHD_PATH },
+      env: { PATH: sysPath.join(':') },
       home,
       fixedBins: [brew],
       platform: 'darwin',
@@ -110,7 +118,7 @@ describe('resolveAdbPath', () => {
     await fakeAdb(brew);
     const explicit = await fakeAdb(path.join(root, 'explicit'));
     const found = await resolveAdbPath(explicit, {
-      env: { PATH: LAUNCHD_PATH },
+      env: { PATH: sysPath.join(':') },
       home,
       fixedBins: [brew],
       platform: 'darwin',
@@ -122,7 +130,7 @@ describe('resolveAdbPath', () => {
     await fakeAdb(brew);
     const onPath = await fakeAdb(path.join(root, 'onpath'));
     const found = await resolveAdbPath(undefined, {
-      env: { PATH: `${path.dirname(onPath)}:${LAUNCHD_PATH}` },
+      env: { PATH: [path.dirname(onPath), ...sysPath].join(':') },
       home,
       fixedBins: [brew],
       platform: 'darwin',
@@ -135,7 +143,7 @@ describe('resolveAdbPath', () => {
     const sdk = path.join(root, 'sdk');
     await fakeAdb(path.join(sdk, 'platform-tools'));
     const found = await resolveAdbPath(undefined, {
-      env: { PATH: LAUNCHD_PATH, ANDROID_HOME: sdk },
+      env: { PATH: sysPath.join(':'), ANDROID_HOME: sdk },
       home,
       fixedBins: [brew],
       platform: 'darwin',
@@ -147,7 +155,7 @@ describe('resolveAdbPath', () => {
     await fakeAdb(brew, 0o644);
     const sdkAdb = await fakeAdb(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools'));
     const found = await resolveAdbPath(undefined, {
-      env: { PATH: LAUNCHD_PATH },
+      env: { PATH: sysPath.join(':') },
       home,
       fixedBins: [brew],
       platform: 'darwin',
@@ -159,7 +167,7 @@ describe('resolveAdbPath', () => {
     const usrBin = await fakeAdb(path.join(root, 'usr', 'bin'));
     const sdkAdb = await fakeAdb(path.join(home, 'Android', 'Sdk', 'platform-tools'));
     const search = {
-      env: { PATH: `${path.dirname(usrBin)}:/bin` },
+      env: { PATH: [path.dirname(usrBin), ...sysPath].join(':') },
       home,
       fixedBins: [],
       appDownload: false,
