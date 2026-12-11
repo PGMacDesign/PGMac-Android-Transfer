@@ -2,7 +2,7 @@
   "name": "pgmac-android-transfer",
   "homepage": "https://github.com/PGMacDesign/PGMac-Android-Transfer",
   "desktopName": "pgmac-android-transfer.desktop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Move files between a Mac and an Android device over WiFi (ADB Wireless Debugging) from a two-pane file manager in your browser.",
   "license": "MIT",
   "private": true,
