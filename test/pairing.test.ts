@@ -11,8 +11,10 @@ class FakeAdb implements PairingAdb {
   async mdnsServices() {
     return this.services;
   }
-  async pair(addr: string, code: string) {
+  stillWanted: (() => boolean) | null = null;
+  async pair(addr: string, code: string, stillWanted?: () => boolean) {
     this.pairs.push(`${addr} ${code}`);
+    this.stillWanted = stillWanted ?? null;
     return this.result;
   }
 }
@@ -98,6 +100,23 @@ describe('PairingManager', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(t.pairing.snapshot()).toMatchObject({ status: 'error', error: 'Wrong pairing code.' });
     expect(t.session.hosts).toEqual([]);
+  });
+
+  it('gives adb pair a stillWanted that turns false when the attempt is cancelled or replaced', async () => {
+    const t = setup();
+    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    const first = t.adb.stillWanted;
+    expect(first?.()).toBe(true);
+    t.pairing.cancel();
+    expect(first?.()).toBe(false);
+
+    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    const second = t.adb.stillWanted;
+    expect(second?.()).toBe(true);
+    await t.pairing.pairWithCode({ host: '10.0.0.3', port: 41827, code: '654321' });
+    expect(second?.()).toBe(false);
   });
 
   it('validates code input before running adb', async () => {

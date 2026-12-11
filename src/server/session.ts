@@ -17,7 +17,11 @@ import type {
 export interface SessionAdb {
   devices(): Promise<AttachedDevice[]>;
   mdnsServices(): Promise<MdnsService[]>;
-  connect(addr: string, timeoutMs?: number): Promise<ConnectResult>;
+  connect(
+    addr: string,
+    timeoutMs?: number,
+    retry?: { stillWanted?: () => boolean },
+  ): Promise<ConnectResult>;
   disconnect(serial: string): Promise<void>;
   getState(serial: string, timeoutMs?: number): Promise<string | null>;
   getprop(serial: string, key: string): Promise<string>;
@@ -256,7 +260,8 @@ export class SessionManager {
     return [...targets.values()].map((t) => t.candidate);
   }
 
-  async connect(id: string): Promise<SessionSnapshot> {
+  /** `stillWanted` lets a caller with its own lifetime (a pairing attempt) stop the no-route retry. */
+  async connect(id: string, stillWanted: () => boolean = () => true): Promise<SessionSnapshot> {
     if (this.state !== 'idle') {
       throw new HttpError(409, 'A session is already active. End it first.', 'CONFLICT');
     }
@@ -270,10 +275,24 @@ export class SessionManager {
     const gen = ++this.gen;
     this.error = null;
     this.setState('connecting');
+    let abandoned = false;
+    const live = () => gen === this.gen && stillWanted();
+    // After each slow step: a newer session action or a cancelled pairing attempt wins over
+    // whatever this connect got, so its phone never becomes the session and its error isn't shown.
+    const ensureLive = () => {
+      if (gen !== this.gen) throw new HttpError(409, 'Connect was interrupted.', 'CONFLICT');
+      if (!stillWanted()) {
+        abandoned = true;
+        throw new HttpError(409, 'Pairing was cancelled before the phone connected.', 'CONFLICT');
+      }
+    };
     try {
       let serial = target.serial;
       if (!serial && target.connectAddr) {
-        const res = await this.deps.adb.connect(target.connectAddr);
+        const res = await this.deps.adb.connect(target.connectAddr, undefined, {
+          stillWanted: live,
+        });
+        ensureLive();
         if (!res.ok)
           throw new Error(
             res.error ??
@@ -282,7 +301,8 @@ export class SessionManager {
         serial = target.connectAddr;
       }
       if (!serial) throw new Error('That device has no usable address.');
-      const state = await this.waitForDevice(serial, 10_000);
+      const state = await this.waitForDevice(serial, 10_000, live);
+      ensureLive();
       if (state !== 'device') {
         throw new Error(
           state === 'unauthorized'
@@ -291,7 +311,7 @@ export class SessionManager {
         );
       }
       const info = await this.readDeviceInfo(serial, target.candidate.transport, target.host);
-      if (gen !== this.gen) throw new HttpError(409, 'Connect was interrupted.', 'CONFLICT');
+      ensureLive();
       this.device = info;
       this.host = target.host;
       this.sessionCounter++;
@@ -303,7 +323,8 @@ export class SessionManager {
       return this.snapshot();
     } catch (err) {
       if (gen === this.gen) {
-        this.error = (err as Error).message;
+        // An abandoned pairing is the user's choice, not a failure to show.
+        this.error = abandoned || !stillWanted() ? null : (err as Error).message;
         this.device = null;
         this.setState('idle');
       }
@@ -332,7 +353,7 @@ export class SessionManager {
       if (match) {
         if (this.state === 'lost') await this.endLost();
         if (!stillWanted()) throw abandoned();
-        return this.connect(match.id);
+        return this.connect(match.id, stillWanted);
       }
       await sleep(1000);
     }
@@ -343,10 +364,14 @@ export class SessionManager {
     );
   }
 
-  private async waitForDevice(serial: string, timeoutMs: number): Promise<string | null> {
+  private async waitForDevice(
+    serial: string,
+    timeoutMs: number,
+    live: () => boolean = () => true,
+  ): Promise<string | null> {
     const deadline = this.now() + timeoutMs;
     let last: string | null = null;
-    while (this.now() < deadline) {
+    while (this.now() < deadline && live()) {
       last = await this.deps.adb.getState(serial);
       if (last === 'device') return last;
       await sleep(500);

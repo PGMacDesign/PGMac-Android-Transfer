@@ -7,7 +7,11 @@ import type { PairCodeRequest, PairingSnapshot, SessionSnapshot } from '../share
 
 export interface PairingAdb {
   mdnsServices(): Promise<MdnsService[]>;
-  pair(addr: string, code: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  pair(
+    addr: string,
+    code: string,
+    stillWanted?: () => boolean,
+  ): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 export interface PairingSession {
@@ -197,7 +201,7 @@ export class PairingManager {
 
   private async pairAndConnect(a: Attempt, host: string, port: number, code: string) {
     const res = await this.deps.adb
-      .pair(`${host}:${port}`, code)
+      .pair(`${host}:${port}`, code, () => this.isLive(a))
       .catch((err: Error) => ({ ok: false as const, error: err.message }));
     if (!this.isLive(a)) return;
     if (!res.ok) {

@@ -27,8 +27,18 @@ class FakeAdb implements SessionAdb {
   async mdnsServices() {
     return this.services;
   }
-  async connect(addr: string): Promise<ConnectResult> {
+  /** The no-route retry option each connect was given, in order. */
+  connectRetries: ({ stillWanted?: () => boolean } | undefined)[] = [];
+  /** Runs inside each connect, for interleaving tests. */
+  onConnect: (() => void) | null = null;
+  async connect(
+    addr: string,
+    _timeoutMs?: number,
+    retry?: { stillWanted?: () => boolean },
+  ): Promise<ConnectResult> {
     this.connects.push(addr);
+    this.connectRetries.push(retry);
+    this.onConnect?.();
     if (!this.connectable.has(addr))
       return { ok: false, error: this.connectErrors.get(addr) ?? null };
     this.states.set(addr, 'device');
@@ -274,6 +284,45 @@ describe('SessionManager', () => {
     );
     expect(t.adb.connects).toEqual([]);
     expect(t.session.snapshot().state).toBe('idle');
+  });
+
+  it('ties the connect retry after pairing to both the pairing attempt and the session', async () => {
+    const t = setup();
+    t.adb.services = [{ instance: 'adb-A', kind: 'connect', host: '10.0.0.2', port: 5000 }];
+    t.adb.connectable.add('10.0.0.2:5000');
+    let pairingLive = true;
+    await t.session.connectAfterPairing('10.0.0.2', () => pairingLive);
+    const retry = t.adb.connectRetries.at(-1);
+    expect(retry?.stillWanted?.()).toBe(true);
+    // A cancelled pairing attempt stops the retry even though the session generation is the same.
+    pairingLive = false;
+    expect(retry?.stillWanted?.()).toBe(false);
+  });
+
+  it('stops the connect retry when the session moves on, even with pairing still live', async () => {
+    const t = setup();
+    t.adb.services = [{ instance: 'adb-A', kind: 'connect', host: '10.0.0.2', port: 5000 }];
+    t.adb.connectable.add('10.0.0.2:5000');
+    await t.session.connectAfterPairing('10.0.0.2', () => true);
+    const retry = t.adb.connectRetries.at(-1);
+    expect(retry?.stillWanted?.()).toBe(true);
+    await t.session.end();
+    expect(retry?.stillWanted?.()).toBe(false);
+  });
+
+  it('does not activate a session for a pairing cancelled while adb was connecting', async () => {
+    const t = setup();
+    t.adb.services = [{ instance: 'adb-A', kind: 'connect', host: '10.0.0.2', port: 5000 }];
+    t.adb.connectable.add('10.0.0.2:5000');
+    let pairingLive = true;
+    t.adb.onConnect = () => {
+      pairingLive = false;
+    };
+    await expect(t.session.connectAfterPairing('10.0.0.2', () => pairingLive)).rejects.toThrow(
+      /cancelled/,
+    );
+    expect(t.adb.connects).toEqual(['10.0.0.2:5000']);
+    expect(t.session.snapshot()).toMatchObject({ state: 'idle', error: null });
   });
 
   it('bumps the session id for a new connect but not for a reconnect', async () => {
