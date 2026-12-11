@@ -1899,7 +1899,9 @@ a {
   align-items: center;
   gap: 8px;
   color: var(--muted);
-  height: 60px;
+  /* The textarea's height, so the dialog doesn't jump when the report arrives. */
+  height: 320px;
+  justify-content: center;
 }
 .settings {
   width: 520px;

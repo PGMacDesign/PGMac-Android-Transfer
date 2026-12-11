@@ -102,4 +102,13 @@ describe('GET /api/diagnostics', () => {
     expect(text).toContain('adb devices: failed (exit 1): cannot connect to daemon');
     expect(text).toContain('adb mdns check: timed out');
   });
+
+  it('never shows raw device rows from a failed listing', async () => {
+    const { app } = await start((a) =>
+      a[0] === 'devices' ? ok('List of devices attached\n4B271FDAP00A1B device\n', 1) : ok('ok'),
+    );
+    const text = await report(app);
+    expect(text).toContain('adb devices: failed (exit 1)');
+    expect(text).not.toContain('4B271FDAP00A1B');
+  });
 });

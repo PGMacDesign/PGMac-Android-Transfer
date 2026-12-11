@@ -114,6 +114,22 @@ describe('PairingManager', () => {
     expect(t.logs.join('\n')).not.toContain('483920');
   });
 
+  it('scrubs other secrets out of an adb error before showing it', async () => {
+    const { hub } = recordingHub();
+    const adb = new FakeAdb();
+    adb.result = { ok: false, error: 'Failed: API_TOKEN=tok-xyz' };
+    const pairing = new PairingManager({
+      adb,
+      hub,
+      session: new FakeSession(),
+      log: () => undefined,
+      scrub: (t) => t.split('tok-xyz').join('[hidden]'),
+    });
+    await pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.snapshot()?.error).toBe('Failed: API_TOKEN=[hidden]');
+  });
+
   it('cuts the QR password out of an adb error that echoes it', async () => {
     const t = setup();
     await t.pairing.startQr();

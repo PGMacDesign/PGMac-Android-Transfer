@@ -22,6 +22,8 @@ export interface PairingSession {
 export interface PairingDeps {
   adb: PairingAdb;
   hub: Hub;
+  /** Cuts other secrets (the API token) out of adb's text before it's logged or shown. */
+  scrub?: (text: string) => string;
   session: PairingSession;
   timeoutMs?: number;
   pollMs?: number;
@@ -77,7 +79,8 @@ export class PairingManager {
 
   /** Cuts the attempt's code or password out of text adb produced, which can echo it. */
   private redact(a: Attempt, text: string): string {
-    return a.password ? text.split(a.password).join('[password]') : text;
+    const t = a.password ? text.split(a.password).join('[password]') : text;
+    return this.deps.scrub ? this.deps.scrub(t) : t;
   }
 
   snapshot(): PairingSnapshot | null {

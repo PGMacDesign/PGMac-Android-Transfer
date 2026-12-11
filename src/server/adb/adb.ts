@@ -129,12 +129,17 @@ export function traceEntry(
   args: string[],
   r: { code: number | null; stdout: string; stderr: string; timedOut: boolean },
   ms: number,
+  /** Other values to cut out everywhere, such as the API token. */
+  hidden: string[] = [],
 ): AdbTraceEntry {
-  const secret = args[0] === 'pair' ? args[2] : undefined;
-  const hide = (t: string) => (secret ? t.split(secret).join('[code]') : t);
+  const code = args[0] === 'pair' ? args[2] : undefined;
+  const secrets = [...(code ? [code] : []), ...hidden].filter(Boolean);
+  // Applied to every argument and to the whole output before it's shortened, so a secret
+  // pasted into another field or straddling the cut still disappears.
+  const hide = (t: string) => secrets.reduce((s, v) => s.split(v).join('[code]'), t);
   const output = hide(`${r.stdout}\n${r.stderr}`.trim().replace(/\s*\n\s*/g, ' | '));
   return {
-    args: secret ? [args[0]!, args[1]!, '[code]', ...args.slice(3)] : [...args],
+    args: args.map(hide),
     code: r.code,
     timedOut: r.timedOut,
     ms,
@@ -153,6 +158,8 @@ export class Adb {
   bin: string | null;
   /** Called after each pairing, connecting or adb check command (see `traced`). */
   onTrace: ((entry: AdbTraceEntry) => void) | null = null;
+  /** Values traced entries must never contain, such as the API token. */
+  traceHidden: string[] = [];
   constructor(bin: string | null) {
     this.bin = bin;
   }
@@ -165,15 +172,15 @@ export class Adb {
   exec(args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
     const trace = this.onTrace;
     if (!trace || !traced(args)) return this.run(args, opts);
-    const started = Date.now();
+    const started = performance.now();
     return this.run(args, opts).then(
       (r) => {
-        trace(traceEntry(args, r, Date.now() - started));
+        trace(traceEntry(args, r, Math.round(performance.now() - started), this.traceHidden));
         return r;
       },
       (err: Error) => {
         const r = { code: null, stdout: '', stderr: err.message, timedOut: false };
-        trace(traceEntry(args, r, Date.now() - started));
+        trace(traceEntry(args, r, Math.round(performance.now() - started), this.traceHidden));
         throw err;
       },
     );

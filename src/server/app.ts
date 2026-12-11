@@ -177,6 +177,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     events.add(safe);
   };
   adb.onTrace = (e) => logEvent(traceLine(e));
+  if (opts.token) adb.traceHidden = [opts.token];
   adb.bin = await findAdb();
   let adbStatus: AdbStatus = {
     found: !!adb.bin,
@@ -250,7 +251,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     }),
   );
   session.attachQueue(queue);
-  const pairing = new PairingManager({ adb, hub, session, log: logEvent });
+  const pairing = new PairingManager({ adb, hub, session, log: logEvent, scrub });
 
   const readMacStorage = opts.macStorage ?? (() => mac.storage());
   let macStorage = await readMacStorage();
@@ -349,8 +350,10 @@ export async function buildApp(opts: AppOptions): Promise<App> {
       const r = await adb.exec(args, { timeoutMs: 5000 }).catch((e: Error) => e);
       if (r instanceof Error) return `failed to run: ${r.message}`;
       if (r.timedOut) return 'timed out';
-      if (r.code !== 0) return `failed (exit ${r.code}): ${oneLine(r.stderr || r.stdout)}`;
-      return read(r.stdout + (r.stderr ? `\n${r.stderr}` : ''));
+      // stdout alone is read: on failure it can still hold device rows, which only `read` masks.
+      if (r.code !== 0)
+        return `failed (exit ${r.code})${r.stderr.trim() ? `: ${oneLine(r.stderr)}` : ''}`;
+      return read(r.stdout);
     };
     const s = session.snapshot();
     const p = pairing.snapshot();

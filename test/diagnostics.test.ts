@@ -42,6 +42,25 @@ describe('adb tracing', () => {
     );
   });
 
+  it('cuts the code wherever it appears: stderr, or pasted into the address too', () => {
+    const e = traceEntry(
+      ['pair', '483920:42599', '483920'],
+      { code: 1, stdout: '', stderr: 'error: failed to pair with 483920', timedOut: false },
+      12,
+    );
+    expect(e.args).toEqual(['pair', '[code]:42599', '[code]']);
+    expect(traceLine(e)).not.toContain('483920');
+  });
+
+  it('cuts other hidden values out before shortening, so one straddling the cut is gone too', () => {
+    const token = 'tok-0123456789abcdef';
+    // The token starts 10 characters before the 400-character cut.
+    const stdout = `${'x'.repeat(390)}${token}${'y'.repeat(50)}`;
+    const e = traceEntry(['version'], result(stdout), 3, [token]);
+    expect(e.output).not.toContain(token.slice(0, 10));
+    expect(e.output).toContain('[code]');
+  });
+
   it('traces pair, connect and adb checks with their timing, and nothing polled or on the device', async () => {
     const { adb, traced } = tracedAdb('connected to 192.168.1.51:37115');
     await adb.connect('192.168.1.51:37115');
@@ -89,6 +108,12 @@ describe('masking', () => {
     );
   });
 
+  it('hides bare IPv6 addresses but not times', () => {
+    expect(
+      maskDiagnostics('2026-12-11T17:55:54.488Z pair fe80::1c2b:3aff:fe4d:5e6f%en0 at 17:55', '/h'),
+    ).toBe('2026-12-11T17:55:54.488Z pair <ipv6>%en0 at 17:55');
+  });
+
   it('hides IPv6 addresses and .local host names', () => {
     expect(maskDiagnostics('connect [fd12:3456::42]:5555 and alice-phone.local:5555', '/h')).toBe(
       'connect [ipv6]:5555 and <host>.local:5555',
@@ -127,6 +152,10 @@ describe('adb location', () => {
       'a custom location',
     );
     expect(describeAdbPath('/Volumes/alice/tools/adb', '/Users/alice')).toBe('a custom location');
+    // A renamed wrapper in a standard folder still names something private.
+    expect(describeAdbPath('/usr/local/bin/acme-client-adb', '/Users/alice')).toBe(
+      'a custom location',
+    );
   });
 });
 
@@ -141,6 +170,10 @@ describe('subnets', () => {
       "192.168.1.200: not on any of this computer's subnets",
       '10.9.9.9: same subnet as en1',
     ]);
+  });
+
+  it('only checks IPv4 addresses', () => {
+    expect(subnetLines(['phone.corp.example', 'fd12::42', '300.1.1.1'], ifaces)).toEqual([]);
   });
 });
 
@@ -211,6 +244,18 @@ describe('renderDiagnostics', () => {
     expect(text).not.toContain('Acme');
     expect(text).not.toContain('tok-123');
     expect(text).toContain('API_TOKEN=[hidden]');
+  });
+
+  it('hides a host name setting and adb paths from earlier events', () => {
+    const text = renderDiagnostics({
+      ...input,
+      settings: { defaultDeviceIp: 'phone.corp.example', maxConcurrent: 3 },
+      events: ['[adb] version -> exit 0 in 4 ms: Version 37 | Installed as /opt/acme/old-adb'],
+    });
+    expect(text).toContain('default device IP <host name>');
+    expect(text).toContain('Installed as a custom location');
+    expect(text).not.toContain('corp.example');
+    expect(text).not.toContain('acme');
   });
 
   it('hides the account name where adb mentions it', () => {

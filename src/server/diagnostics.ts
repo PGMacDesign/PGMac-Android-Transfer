@@ -81,9 +81,14 @@ const KNOWN_ADB_DIRS = [
  */
 export function describeAdbPath(p: string, home: string): string {
   const shown = home.length > 1 && p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p;
-  const dir = shown.slice(0, shown.lastIndexOf('/'));
-  return KNOWN_ADB_DIRS.includes(dir) ? shown : 'a custom location';
+  const i = shown.lastIndexOf('/');
+  return KNOWN_ADB_DIRS.includes(shown.slice(0, i)) && shown.slice(i + 1) === 'adb'
+    ? shown
+    : 'a custom location';
 }
+
+const isIPv4 = (s: string) =>
+  /^(?:\d{1,3}\.){3}\d{1,3}$/.test(s) && s.split('.').every((n) => Number(n) <= 255);
 
 const toInt = (ip: string) => ip.split('.').reduce((n, part) => (n << 8) + Number(part), 0) >>> 0;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
@@ -94,7 +99,7 @@ const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
  */
 export function subnetLines(targets: string[], interfaces: NetInterface[]): string[] {
   return [...new Set(targets)]
-    .filter((t) => !t.startsWith('127.'))
+    .filter((t) => isIPv4(t) && !t.startsWith('127.'))
     .map((t) => {
       const same = interfaces.filter((i) => {
         const mask = i.prefix === 0 ? 0 : (~0 << (32 - i.prefix)) >>> 0;
@@ -104,6 +109,11 @@ export function subnetLines(targets: string[], interfaces: NetInterface[]): stri
         ? `${t}: same subnet as ${same.map((i) => i.name).join(', ')}`
         : `${t}: not on any of this computer's subnets`;
     });
+}
+
+/** A host setting shown only if it's an IPv4 address (masked later); a name could identify. */
+function maskHost(h: string | null): string | null {
+  return h === null || isIPv4(h) ? h : '<host name>';
 }
 
 export function renderDiagnostics(d: DiagnosticsInput): string {
@@ -131,7 +141,7 @@ export function renderDiagnostics(d: DiagnosticsInput): string {
       ? `Pairing: ${d.pairing.mode}, ${d.pairing.status}${d.pairing.error ? `: ${d.pairing.error}` : ''}`
       : 'Pairing: none',
     '',
-    `Settings: default device IP ${d.settings.defaultDeviceIp ?? 'unset'}, ${d.settings.maxConcurrent} parallel transfers`,
+    `Settings: default device IP ${maskHost(d.settings.defaultDeviceIp) ?? 'unset'}, ${d.settings.maxConcurrent} parallel transfers`,
     '',
     'Network interfaces:',
     ...(d.interfaces.length
@@ -143,7 +153,11 @@ export function renderDiagnostics(d: DiagnosticsInput): string {
     ...(d.events.length ? d.events.map((e) => `  ${e}`) : ['  none yet']),
   ];
   let text = lines.join('\n');
-  // adb's own output (`adb version` prints "Installed as <path>") can repeat a custom path.
+  // `adb version` prints "Installed as <path>", in events from any adb used since the start.
+  text = text.replace(
+    /Installed as (\S+)/g,
+    (_m, p: string) => `Installed as ${describeAdbPath(p, d.home)}`,
+  );
   if (d.adb.path && adbPath) text = text.split(d.adb.path).join(adbPath);
   for (const secret of d.secrets) if (secret) text = text.split(secret).join('[hidden]');
   text = maskDiagnostics(text, d.home);
@@ -168,6 +182,10 @@ export function maskDiagnostics(text: string, home: string): string {
   );
   // Bracketed, as adb writes an IPv6 address with a port.
   out = out.replace(/\[[0-9A-Fa-f:.%\w]*:[0-9A-Fa-f:.%\w]*\]/g, '[ipv6]');
+  // Bare: two or more colons with "::" or a hex letter, which times like 17:55:54 never have.
+  out = out.replace(/(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![\w:])/g, (m) =>
+    m.includes('::') || /[a-fA-F]/.test(m) ? '<ipv6>' : m,
+  );
   out = out.replace(/\b[\w-]+\.local\b/g, '<host>.local');
   // adb's mDNS names embed the serial: adb-<serial>-<random>.
   out = out.replace(/\badb-[A-Za-z0-9]+-([A-Za-z0-9]+)\b/g, 'adb-<serial>-$1');

@@ -715,13 +715,25 @@ export function DiagnosticsModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening, see above
   }, []);
 
+  // A clipboard permission prompt can outlast the dialog; its answer must not close a later one.
+  const open = useRef(true);
+  useEffect(() => {
+    // Set again on each run: Strict Mode unmounts and remounts once in development.
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
   const copy = async () => {
     if (text === null) return;
     try {
       await navigator.clipboard.writeText(text);
+      if (!open.current) return;
       onCopied();
       onClose();
     } catch {
+      if (!open.current) return;
       setCopyFailed(true);
       area.current?.focus();
       area.current?.select();
