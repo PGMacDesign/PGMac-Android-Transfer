@@ -212,6 +212,20 @@ describe('pairing offers a server restart only when it would help', () => {
     connected();
     await vi.advanceTimersByTimeAsync(0);
     expect(pairing.busy()).toBe(false);
+
+    // Overlapping: an old pair still running when a newer attempt is connecting. Busy lasts
+    // until the last of them finishes, not the first.
+    await pairing.pairWithCode(code);
+    const finishOld = pairDone;
+    await pairing.pairWithCode(code);
+    pairDone({ ok: true });
+    await vi.advanceTimersByTimeAsync(0);
+    finishOld({ ok: false, error: 'Wrong pairing code.' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.busy()).toBe(true);
+    connected();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pairing.busy()).toBe(false);
   });
 });
 
