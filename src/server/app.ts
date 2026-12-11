@@ -1,5 +1,5 @@
 import { constants, createWriteStream, existsSync } from 'node:fs';
-import { access, mkdir, stat, utimes } from 'node:fs/promises';
+import { access, mkdir, readFile, stat, utimes } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
@@ -15,6 +15,15 @@ import { MacFs, type TrashFn } from './fs/mac.ts';
 import { VolumeMonitor, makeProbe, readSystemMounts } from './fs/volumes.ts';
 import { joinPosix, normalizeAbs, dirName } from './fs/paths.ts';
 import type { SideFs } from './fs/types.ts';
+import {
+  EventLog,
+  describeOs,
+  describeRuntime,
+  maskDeviceList,
+  networkInterfaces,
+  renderDiagnostics,
+  traceLine,
+} from './diagnostics.ts';
 import { Hub } from './hub.ts';
 import { PairingManager } from './pairing.ts';
 import { SessionManager } from './session.ts';
@@ -157,6 +166,18 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     effectiveSettings({ defaultDeviceIp: store.defaultDeviceIp, adbPath: store.adbPath }, config);
   const findAdb = () => (opts.resolveAdb ?? resolveAdbPath)(effective().adbPath);
   const adb = opts.adb ?? new Adb(null);
+  // Pairing and connection history for Copy diagnostics; it also goes to stdout, which the
+  // desktop app writes to its log file.
+  const events = new EventLog();
+  // adb's output is written here, and an adb wrapper could print the environment it was given.
+  const scrub = (text: string) => (opts.token ? text.split(opts.token).join('[hidden]') : text);
+  const logEvent = (line: string) => {
+    const safe = scrub(line);
+    console.log(safe);
+    events.add(safe);
+  };
+  adb.onTrace = (e) => logEvent(traceLine(e));
+  if (opts.token) adb.traceHidden = [opts.token];
   adb.bin = await findAdb();
   let adbStatus: AdbStatus = {
     found: !!adb.bin,
@@ -230,7 +251,7 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     }),
   );
   session.attachQueue(queue);
-  const pairing = new PairingManager({ adb, hub, session });
+  const pairing = new PairingManager({ adb, hub, session, log: logEvent, scrub });
 
   const readMacStorage = opts.macStorage ?? (() => mac.storage());
   let macStorage = await readMacStorage();
@@ -315,6 +336,72 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     (req.body && typeof req.body === 'object' ? req.body : {}) as Partial<T>;
 
   server.get('/api/snapshot', async () => snapshot());
+
+  const appVersion = readFile(path.join(import.meta.dirname, '..', '..', 'package.json'), 'utf8')
+    .then((t) => (JSON.parse(t) as { version?: string }).version ?? 'unknown')
+    .catch(() => 'unknown');
+  server.get('/api/diagnostics', async () => {
+    // Taken first: the checks below are adb commands and would add their own lines.
+    const recent = events.lines();
+    const oneLine = (t: string) => t.trim().replace(/\s*\n\s*/g, ' | ');
+    // Undefined when adb isn't found, otherwise adb's answer or how it failed.
+    const ask = async (args: string[], read: (stdout: string) => string) => {
+      if (!adb.bin) return null;
+      const r = await adb.exec(args, { timeoutMs: 5000 }).catch((e: Error) => e);
+      if (r instanceof Error) return `failed to run: ${r.message}`;
+      if (r.timedOut) return 'timed out';
+      // stdout alone is read: on failure it can still hold device rows, which only `read` masks.
+      if (r.code !== 0)
+        return `failed (exit ${r.code})${r.stderr.trim() ? `: ${oneLine(r.stderr)}` : ''}`;
+      return read(r.stdout);
+    };
+    const s = session.snapshot();
+    const phoneHost = session.phoneHost;
+    const p = pairing.snapshot();
+    // Side by side: each can take seconds when adb is stuck.
+    const [osName, mdnsCheck, devices] = await Promise.all([
+      describeOs(),
+      ask(['mdns', 'check'], (o) => oneLine(o) || '(no output)'),
+      ask(['devices', '-l'], maskDeviceList),
+    ]);
+    const text = renderDiagnostics({
+      generatedAt: new Date(),
+      appVersion: await appVersion,
+      runtime: describeRuntime(),
+      os: osName,
+      home: opts.home,
+      adb: {
+        path: adbStatus.path,
+        // Where the adb in use came from: a configured path that isn't executable falls back
+        // to discovery.
+        source:
+          adbStatus.path && adbStatus.path === store.adbPath
+            ? 'settings'
+            : adbStatus.path && adbStatus.path === opts.config.adbPath
+              ? 'ADB_PATH'
+              : 'automatic',
+        version: adbStatus.version,
+        mdnsCheck,
+        devices,
+      },
+      session: {
+        state: s.state,
+        transport: s.device?.transport ?? null,
+        host: phoneHost,
+        error: s.error,
+      },
+      pairing: p ? { mode: p.mode, status: p.status, error: p.error } : null,
+      settings: {
+        defaultDeviceIp: effective().defaultDeviceIp,
+        maxConcurrent: queue.maxConcurrent,
+      },
+      interfaces: networkInterfaces(),
+      events: recent,
+      secrets: opts.token ? [opts.token] : [],
+      user: path.basename(opts.home),
+    });
+    return { text };
+  });
 
   server.post('/api/adb/recheck', refreshAdb);
 

@@ -36,6 +36,13 @@ describe('appMenuItems', () => {
     expect(shape()).toEqual(browser.slice(0, -2));
   });
 
+  it('offers Copy diagnostics in both modes', () => {
+    vi.stubGlobal('window', {});
+    expect(items().find((i) => i.id === 'diagnostics')?.label).toBe('Copy diagnostics…');
+    vi.stubGlobal('window', { pgmacDesktop: {} });
+    expect(items().find((i) => i.id === 'diagnostics')?.disabled).toBe(false);
+  });
+
   it('checks the current theme and density and disables pairing without adb', () => {
     const list = appMenuItems({
       theme: 'dark',

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,21 @@ afterAll(async () => {
 });
 
 describe('HTTP API', () => {
+  it('reports diagnostics without the home folder, even with adb missing', async () => {
+    const r = await app.server.inject({ url: '/api/diagnostics', headers: H });
+    expect(r.statusCode).toBe(200);
+    const { text } = r.json() as { text: string };
+    const pkg = JSON.parse(
+      readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'),
+    ) as {
+      version: string;
+    };
+    expect(text).toContain('PGMac Android Transfer diagnostics');
+    expect(text).toContain(`App: ${pkg.version}, browser mode`);
+    expect(text).toContain('adb: not found');
+    expect(text).not.toContain(home);
+  });
+
   it('rejects requests for other hosts (DNS rebinding) and cross-site origins', async () => {
     const rebinding = await app.server.inject({
       url: '/api/snapshot',
