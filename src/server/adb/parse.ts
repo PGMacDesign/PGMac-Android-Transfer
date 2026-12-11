@@ -187,13 +187,13 @@ export const ADB_BLOCKED_ERROR =
  * nothing, and their distribution's `adb` package is usually the old one.
  */
 export function adbTooOldError(platform: Platform = currentPlatform()): string {
-  const get =
+  const fix =
     platform === 'darwin'
-      ? 'Update it with `brew upgrade android-platform-tools` (or `brew install android-platform-tools`)'
+      ? 'Update it with `brew upgrade android-platform-tools` (or `brew install android-platform-tools`), choose that adb under Settings…, then try again.'
       : platform === 'linux'
-        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old), unzip it into ~/Android/Sdk"
-        : "Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools";
-  return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${get}, choose that adb under Settings…, then try again.`;
+        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old) and unzip it into ~/Android/Sdk, so its adb is ~/Android/Sdk/platform-tools/adb. The app uses that adb ahead of the one on your PATH: quit and reopen the app, then try again."
+        : "Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools, choose that adb under Settings…, then try again.";
+  return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${fix}`;
 }
 
 /** adb's "unknown command pair", allowing the quoting and colons wrappers add. */

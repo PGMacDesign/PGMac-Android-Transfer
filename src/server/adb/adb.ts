@@ -60,6 +60,8 @@ export interface AdbSearch {
   fixedBins?: string[];
   /** Whether to include the app's own platform tools download; defaults to Linux x64. */
   appDownload?: boolean;
+  /** Decides the order (see `adbCandidates`); defaults to this computer's. */
+  platform?: Platform;
 }
 
 // A Dock or Finder launch gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), which misses
@@ -67,29 +69,35 @@ export interface AdbSearch {
 export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 /**
- * Lists adb candidates in priority order: the explicit path, PATH, Homebrew, $ANDROID_HOME and
- * $ANDROID_SDK_ROOT, the default SDK locations, then (Linux x64) the app's own platform tools
- * download.
+ * Lists adb candidates in priority order: the explicit path, then PATH, Homebrew, $ANDROID_HOME
+ * and $ANDROID_SDK_ROOT, the default SDK locations and (Linux x64) the app's own platform tools
+ * download. On Linux the SDK folders come before PATH: a distribution's adb package (in
+ * /usr/bin) is often too old to pair over WiFi, and someone who also put Google's platform tools
+ * in an SDK folder wants those. On macOS Homebrew's adb is current, so PATH stays first.
  */
 export function adbCandidates(explicit: string | undefined, search: AdbSearch = {}): string[] {
   const env = search.env ?? process.env;
   const home = search.home ?? os.homedir();
-  const candidates: string[] = [];
-  if (explicit) candidates.push(explicit);
-  for (const dir of (env.PATH ?? '').split(path.delimiter)) {
-    if (dir) candidates.push(path.join(dir, 'adb'));
-  }
-  for (const dir of search.fixedBins ?? HOMEBREW_BINS) candidates.push(path.join(dir, 'adb'));
+  const onPath = (env.PATH ?? '')
+    .split(path.delimiter)
+    .filter(Boolean)
+    .map((dir) => path.join(dir, 'adb'));
+  const fixed = (search.fixedBins ?? HOMEBREW_BINS).map((dir) => path.join(dir, 'adb'));
+  const sdks: string[] = [];
   for (const name of ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
     const v = env[name];
-    if (v) candidates.push(path.join(v, 'platform-tools', 'adb'));
+    if (v) sdks.push(path.join(v, 'platform-tools', 'adb'));
   }
-  candidates.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
-  candidates.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
+  sdks.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
+  sdks.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
   if (search.appDownload ?? platformToolsAvailable()) {
-    candidates.push(path.join(platformToolsDir(env, home), 'adb'));
+    sdks.push(path.join(platformToolsDir(env, home), 'adb'));
   }
-  return candidates;
+  const ordered =
+    (search.platform ?? currentPlatform()) === 'linux'
+      ? [...sdks, ...onPath, ...fixed]
+      : [...onPath, ...fixed, ...sdks];
+  return explicit ? [explicit, ...ordered] : ordered;
 }
 
 /** Returns the first executable candidate from `adbCandidates`, or null. */

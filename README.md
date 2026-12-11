@@ -99,7 +99,7 @@ AppImages need libfuse2: `sudo apt install libfuse2` on Ubuntu 22.04, or `sudo a
 
 ### adb on Linux
 
-The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$ANDROID_SDK_ROOT/platform-tools`, and in `~/Android/Sdk/platform-tools`. You can also pick the file under **Settings…** (**Locate adb…** in the desktop app), or set `ADB_PATH` in `.env` for browser mode.
+The app looks for `adb` in `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools` and `~/Android/Sdk/platform-tools` first, then on your `PATH`, so Google's platform tools there win over an older distribution `adb` in `/usr/bin`. You can also pick the file under **Settings…** (**Locate adb…** in the desktop app), or set `ADB_PATH` in `.env` for browser mode.
 
 - **From the app (x64):** when adb is missing, or too old to pair, the app offers **Download Google's platform tools**. After you agree to Google's license, it downloads platform tools 37.0.3 from dl.google.com, checks the file against the size and checksum Google publishes, unpacks it into `~/.local/share/pgmac-android-transfer/platform-tools-37.0.3` (under `$XDG_DATA_HOME` instead, if that is set) and sets that adb as the adb path.
 
@@ -109,7 +109,7 @@ The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$
   curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk
   ```
 
-  The app checks `PATH` first, so if an older `adb` is already installed (for example Ubuntu's package), point the app at the new one under **Settings…**: **Locate adb…** in the desktop app, or in browser mode paste the full path that `realpath ~/Android/Sdk/platform-tools/adb` prints (the field doesn't expand `~`).
+  If an older `adb` is already installed (for example Ubuntu's package), you don't need to remove it: the app uses the one in `~/Android/Sdk` ahead of it. Quit and reopen the app after unpacking.
 
 - **Ubuntu's package:** `sudo apt install adb`. Debian and Ubuntu build it without mDNS, so with it the app can't find the phone on the network or pair by QR code: pair with a code and connect by hand, as below. On Ubuntu 22.04 it can't pair over WiFi at all (it predates platform tools 30). It works over USB on any release. Google ships no arm64 Linux build, so on an arm64 computer this package (Ubuntu 24.04 or later) with code pairing is the WiFi route.
 

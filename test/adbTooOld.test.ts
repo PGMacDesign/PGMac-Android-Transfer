@@ -34,8 +34,12 @@ describe('the too-old message', () => {
     expect(adbTooOldError('linux')).toContain(
       'developer.android.com/tools/releases/platform-tools',
     );
-    expect(adbTooOldError('linux')).toContain('~/Android/Sdk');
+    expect(adbTooOldError('linux')).toContain('~/Android/Sdk/platform-tools/adb');
+    // On Linux the app picks that adb up by itself; elsewhere the user chooses it.
+    expect(adbTooOldError('linux')).not.toContain('Settings');
+    expect(adbTooOldError('linux')).toContain('quit and reopen the app');
     expect(adbTooOldError('darwin')).toContain('brew upgrade android-platform-tools');
+    expect(adbTooOldError('darwin')).toContain('choose that adb under Settings');
   });
 });
 
