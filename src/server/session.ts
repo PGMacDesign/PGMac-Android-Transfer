@@ -276,12 +276,23 @@ export class SessionManager {
     this.error = null;
     this.setState('connecting');
     let abandoned = false;
+    const live = () => gen === this.gen && stillWanted();
+    // After each slow step: a newer session action or a cancelled pairing attempt wins over
+    // whatever this connect got, so its phone never becomes the session and its error isn't shown.
+    const ensureLive = () => {
+      if (gen !== this.gen) throw new HttpError(409, 'Connect was interrupted.', 'CONFLICT');
+      if (!stillWanted()) {
+        abandoned = true;
+        throw new HttpError(409, 'Pairing was cancelled before the phone connected.', 'CONFLICT');
+      }
+    };
     try {
       let serial = target.serial;
       if (!serial && target.connectAddr) {
         const res = await this.deps.adb.connect(target.connectAddr, undefined, {
-          stillWanted: () => gen === this.gen && stillWanted(),
+          stillWanted: live,
         });
+        ensureLive();
         if (!res.ok)
           throw new Error(
             res.error ??
@@ -290,7 +301,8 @@ export class SessionManager {
         serial = target.connectAddr;
       }
       if (!serial) throw new Error('That device has no usable address.');
-      const state = await this.waitForDevice(serial, 10_000);
+      const state = await this.waitForDevice(serial, 10_000, live);
+      ensureLive();
       if (state !== 'device') {
         throw new Error(
           state === 'unauthorized'
@@ -299,13 +311,7 @@ export class SessionManager {
         );
       }
       const info = await this.readDeviceInfo(serial, target.candidate.transport, target.host);
-      if (gen !== this.gen) throw new HttpError(409, 'Connect was interrupted.', 'CONFLICT');
-      // A pairing attempt can be cancelled or replaced while adb is still connecting; its phone
-      // must not become the session the newer attempt then finds already active.
-      if (!stillWanted()) {
-        abandoned = true;
-        throw new HttpError(409, 'Pairing was cancelled before the phone connected.', 'CONFLICT');
-      }
+      ensureLive();
       this.device = info;
       this.host = target.host;
       this.sessionCounter++;
@@ -318,7 +324,7 @@ export class SessionManager {
     } catch (err) {
       if (gen === this.gen) {
         // An abandoned pairing is the user's choice, not a failure to show.
-        this.error = abandoned ? null : (err as Error).message;
+        this.error = abandoned || !stillWanted() ? null : (err as Error).message;
         this.device = null;
         this.setState('idle');
       }
@@ -358,10 +364,14 @@ export class SessionManager {
     );
   }
 
-  private async waitForDevice(serial: string, timeoutMs: number): Promise<string | null> {
+  private async waitForDevice(
+    serial: string,
+    timeoutMs: number,
+    live: () => boolean = () => true,
+  ): Promise<string | null> {
     const deadline = this.now() + timeoutMs;
     let last: string | null = null;
-    while (this.now() < deadline) {
+    while (this.now() < deadline && live()) {
       last = await this.deps.adb.getState(serial);
       if (last === 'device') return last;
       await sleep(500);

@@ -16,7 +16,7 @@ import {
   type ConnectResult,
   type MdnsService,
 } from './parse.ts';
-import type { BatteryInfo, StorageInfo } from '../../shared/protocol.ts';
+import type { BatteryInfo, Platform, StorageInfo } from '../../shared/protocol.ts';
 import { currentPlatform } from '../platform.ts';
 
 export interface ExecResult {
@@ -106,6 +106,8 @@ export interface ExecOptions {
  * local shell); commands that run on the device go through `shell()` with explicit quoting.
  */
 export class Adb {
+  /** Decides whether "No route to host" is retried; tests set it to cover each platform. */
+  platform: Platform = currentPlatform();
   /** Null until adb is found; `POST /api/adb/recheck` can set it later. */
   bin: string | null;
   constructor(bin: string | null) {
@@ -208,7 +210,7 @@ export class Adb {
       return { value, noRoute: !value.ok && isNoRoute(out) };
     };
     if (!retry) return (await once()).value;
-    return retryOnNoRoute(once, { platform: currentPlatform(), stillWanted: retry.stillWanted });
+    return retryOnNoRoute(once, { platform: this.platform, stillWanted: retry.stillWanted });
   }
 
   async disconnect(serial: string): Promise<void> {
@@ -224,7 +226,7 @@ export class Adb {
         const value = parsePairResult(out);
         return { value, noRoute: !value.ok && isNoRoute(out) };
       },
-      { platform: currentPlatform(), stillWanted },
+      { platform: this.platform, stillWanted },
     );
   }
 
