@@ -187,7 +187,7 @@ export const ADB_TOO_OLD_ERROR =
 
 /** adb's "unknown command pair", allowing the quoting and colons wrappers add. */
 export const noPairCommand = (out: string): boolean =>
-  /unknown command[\s:'"`]+pair(?![\w-])/i.test(out);
+  /unknown command[\s:'"`]+pair(?![\w.-])/i.test(out);
 
 const NO_ROUTE = /no route to host/i;
 

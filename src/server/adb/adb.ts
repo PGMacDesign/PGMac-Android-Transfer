@@ -307,6 +307,11 @@ export class Adb {
     // Unknown, not refused: pairing itself will report what's wrong.
     if (r === 'late' || (!(r instanceof Error) && r.timedOut)) return { ok: true };
     if (r instanceof Error) return { ok: false, error: r.message };
+    // A shell wrapper reports the adb it runs as not executable (126) or missing (127).
+    if (r.code === 126 || r.code === 127) {
+      const said = `${r.stderr}\n${r.stdout}`.trim().split('\n')[0];
+      return { ok: false, error: `Could not run adb (exit ${r.code})${said ? `: ${said}` : ''}` };
+    }
     return noPairCommand(`${r.stdout}\n${r.stderr}`)
       ? { ok: false, error: ADB_TOO_OLD_ERROR }
       : { ok: true };

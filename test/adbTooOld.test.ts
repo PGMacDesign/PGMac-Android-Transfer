@@ -31,7 +31,12 @@ describe('an adb without the pair command', () => {
     for (const out of [OLD, "unknown command 'pair'", 'adb: unknown command: pair']) {
       expect(noPairCommand(out)).toBe(true);
     }
-    for (const out of [NEW, 'adb: unknown command pair-device', 'unknown command pairing']) {
+    for (const out of [
+      NEW,
+      'adb: unknown command pair-device',
+      'unknown command pairing',
+      "unknown command 'pair.list'",
+    ]) {
       expect(noPairCommand(out)).toBe(false);
     }
     expect(parsePairResult(OLD, 'linux')).toEqual({ ok: false, error: ADB_TOO_OLD_ERROR });
@@ -53,6 +58,17 @@ describe('an adb without the pair command', () => {
     expect(await gone.adb.supportsPair()).toEqual({
       ok: false,
       error: 'Could not run adb: spawn ENOENT',
+    });
+    const wrapped = adbWith(async () => ({
+      code: 127,
+      stdout: '',
+      stderr: '/opt/tools/adb: line 2: /opt/sdk/adb: No such file or directory',
+      timedOut: false,
+    }));
+    expect(await wrapped.adb.supportsPair()).toEqual({
+      ok: false,
+      error:
+        'Could not run adb (exit 127): /opt/tools/adb: line 2: /opt/sdk/adb: No such file or directory',
     });
     const slow = adbWith(async () => ({ code: null, stdout: '', stderr: '', timedOut: true }));
     expect(await slow.adb.supportsPair()).toEqual({ ok: true });
@@ -171,7 +187,7 @@ describe('a start that waits for the adb check', () => {
     t.pairing.cancel();
     d.answer();
     await started;
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(150);
     expect(t.adb.pairs).toEqual([]);
     expect(t.pairing.snapshot()).toBeNull();
   });
@@ -188,7 +204,8 @@ describe('a start that waits for the adb check', () => {
     await newer;
     first.answer();
     await older;
-    await vi.advanceTimersByTimeAsync(0);
+    // Past the first poll interval, so a stale QR attempt would have polled by now.
+    await vi.advanceTimersByTimeAsync(150);
     expect(t.adb.pairs).toEqual(['10.0.0.2:41827']);
     expect(t.pairing.snapshot()).toMatchObject({ mode: 'code', status: 'success' });
     expect(t.adb.mdnsCalls).toBe(0);
