@@ -143,8 +143,9 @@ const config: Configuration = {
     // themes list sizes up to 512, so a lone 1024px icon is never found and docks show a
     // generic one. These are cropped to the artwork, without the macOS icon's padding.
     icon: 'build/icons',
-    // Electron uses package.json's desktopName as the window's app_id; this names the .desktop
-    // entry and its StartupWMClass after it so docks link the running window to the entry.
+    // package.json's desktopName sets the entry's StartupWMClass to the window's app_id, which
+    // Electron derives from it, so docks link the running window to the entry. This option names
+    // the .desktop file after desktopName too, keeping all three the same.
     syncDesktopName: true,
     // The product name has spaces, which make an awkward command and binary name.
     executableName: 'pgmac-android-transfer',

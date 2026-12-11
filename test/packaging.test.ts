@@ -316,8 +316,8 @@ describe('packaging config', () => {
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
       desktopName?: string;
     };
-    // Electron takes the window's app_id from desktopName; syncDesktopName makes the .desktop
-    // file name and StartupWMClass match it. It must equal executableName's entry.
+    // desktopName gives StartupWMClass the window's app_id; syncDesktopName names the .desktop
+    // file after it. It must equal executableName's entry, the name 0.3.0 installed.
     expect(pkg.desktopName).toBe(`${config.linux?.executableName}.desktop`);
     expect(config.linux?.syncDesktopName).toBe(true);
   });
