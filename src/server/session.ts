@@ -275,6 +275,7 @@ export class SessionManager {
     const gen = ++this.gen;
     this.error = null;
     this.setState('connecting');
+    let abandoned = false;
     try {
       let serial = target.serial;
       if (!serial && target.connectAddr) {
@@ -299,6 +300,12 @@ export class SessionManager {
       }
       const info = await this.readDeviceInfo(serial, target.candidate.transport, target.host);
       if (gen !== this.gen) throw new HttpError(409, 'Connect was interrupted.', 'CONFLICT');
+      // A pairing attempt can be cancelled or replaced while adb is still connecting; its phone
+      // must not become the session the newer attempt then finds already active.
+      if (!stillWanted()) {
+        abandoned = true;
+        throw new HttpError(409, 'Pairing was cancelled before the phone connected.', 'CONFLICT');
+      }
       this.device = info;
       this.host = target.host;
       this.sessionCounter++;
@@ -310,7 +317,8 @@ export class SessionManager {
       return this.snapshot();
     } catch (err) {
       if (gen === this.gen) {
-        this.error = (err as Error).message;
+        // An abandoned pairing is the user's choice, not a failure to show.
+        this.error = abandoned ? null : (err as Error).message;
         this.device = null;
         this.setState('idle');
       }
