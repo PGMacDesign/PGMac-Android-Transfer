@@ -112,6 +112,21 @@ describe('an adb server left running by an older adb', () => {
     );
     await expect(bad.adb.restartServer()).rejects.toThrow(/Could not start the adb server/);
   });
+
+  it('restartServer gives up on a step that never returns, so the restart always settles', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const never = adbWith(() => new Promise<ExecResult>(() => undefined));
+      const done = never.adb.restartServer().then(
+        () => 'resolved',
+        (e: Error) => e.message,
+      );
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(await done).toMatch(/Could not stop the adb server/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 class FakeAdb implements PairingAdb {

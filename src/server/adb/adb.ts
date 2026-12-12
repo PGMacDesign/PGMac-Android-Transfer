@@ -357,7 +357,19 @@ export class Adb {
    * connections, so this runs only when the user asks for it (`POST /api/adb/restart-server`).
    */
   async restartServer(): Promise<void> {
-    const stop = await this.exec(['kill-server'], { timeoutMs: 10_000 });
+    // Each step is bounded on its own too: a wrapper's child can hold adb's output open past the
+    // kill, and a restart that never settles would keep sessions refused (see the route).
+    const bounded = (args: string[], ms: number) =>
+      Promise.race([
+        this.exec(args, { timeoutMs: ms }),
+        new Promise<ExecResult>((resolve) =>
+          setTimeout(
+            () => resolve({ code: null, stdout: '', stderr: '', timedOut: true }),
+            ms + 1000,
+          ).unref(),
+        ),
+      ]);
+    const stop = await bounded(['kill-server'], 10_000);
     const stopped = `${stop.stderr}\n${stop.stdout}`;
     // kill-server also fails when no server is listening (connection refused), which is what
     // it was for; any other failure may mean the old server is still there.
@@ -365,7 +377,7 @@ export class Adb {
       const said = stopped.trim().split('\n')[0];
       throw new AdbError(`Could not stop the adb server${said ? `: ${said}` : ''}.`, stop);
     }
-    const start = await this.exec(['start-server'], { timeoutMs: 15_000 });
+    const start = await bounded(['start-server'], 15_000);
     if (start.timedOut || start.code !== 0) {
       const said = `${start.stderr}\n${start.stdout}`.trim().split('\n')[0];
       throw new AdbError(`Could not start the adb server${said ? `: ${said}` : ''}.`, start);
