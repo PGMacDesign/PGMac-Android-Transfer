@@ -18,6 +18,8 @@ import {
   type AttachedDevice,
   type ConnectResult,
   type MdnsService,
+  staleServer,
+  type PairCheck,
 } from './parse.ts';
 import type { BatteryInfo, Platform, StorageInfo } from '../../shared/protocol.ts';
 import { currentPlatform } from '../platform.ts';
@@ -60,6 +62,8 @@ export interface AdbSearch {
   fixedBins?: string[];
   /** Whether to include the app's own platform tools download; defaults to Linux x64. */
   appDownload?: boolean;
+  /** Decides the order (see `adbCandidates`); defaults to this computer's. */
+  platform?: Platform;
 }
 
 // A Dock or Finder launch gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), which misses
@@ -67,29 +71,35 @@ export interface AdbSearch {
 export const HOMEBREW_BINS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 /**
- * Lists adb candidates in priority order: the explicit path, PATH, Homebrew, $ANDROID_HOME and
- * $ANDROID_SDK_ROOT, the default SDK locations, then (Linux x64) the app's own platform tools
- * download.
+ * Lists adb candidates in priority order: the explicit path, then PATH, Homebrew, $ANDROID_HOME
+ * and $ANDROID_SDK_ROOT, the default SDK locations and (Linux x64) the app's own platform tools
+ * download. On Linux the SDK folders come before PATH: a distribution's adb package (in
+ * /usr/bin) is often too old to pair over WiFi, and someone who also put Google's platform tools
+ * in an SDK folder wants those. On macOS Homebrew's adb is current, so PATH stays first.
  */
 export function adbCandidates(explicit: string | undefined, search: AdbSearch = {}): string[] {
   const env = search.env ?? process.env;
   const home = search.home ?? os.homedir();
-  const candidates: string[] = [];
-  if (explicit) candidates.push(explicit);
-  for (const dir of (env.PATH ?? '').split(path.delimiter)) {
-    if (dir) candidates.push(path.join(dir, 'adb'));
-  }
-  for (const dir of search.fixedBins ?? HOMEBREW_BINS) candidates.push(path.join(dir, 'adb'));
+  const onPath = (env.PATH ?? '')
+    .split(path.delimiter)
+    .filter(Boolean)
+    .map((dir) => path.join(dir, 'adb'));
+  const fixed = (search.fixedBins ?? HOMEBREW_BINS).map((dir) => path.join(dir, 'adb'));
+  const sdks: string[] = [];
   for (const name of ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
     const v = env[name];
-    if (v) candidates.push(path.join(v, 'platform-tools', 'adb'));
+    if (v) sdks.push(path.join(v, 'platform-tools', 'adb'));
   }
-  candidates.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
-  candidates.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
+  sdks.push(path.join(home, 'Library', 'Android', 'sdk', 'platform-tools', 'adb'));
+  sdks.push(path.join(home, 'Android', 'Sdk', 'platform-tools', 'adb'));
   if (search.appDownload ?? platformToolsAvailable()) {
-    candidates.push(path.join(platformToolsDir(env, home), 'adb'));
+    sdks.push(path.join(platformToolsDir(env, home), 'adb'));
   }
-  return candidates;
+  const ordered =
+    (search.platform ?? currentPlatform()) === 'linux'
+      ? [...sdks, ...onPath, ...fixed]
+      : [...onPath, ...fixed, ...sdks];
+  return explicit ? [explicit, ...ordered] : ordered;
 }
 
 /** Returns the first executable candidate from `adbCandidates`, or null. */
@@ -131,7 +141,9 @@ const traced = (args: string[]) =>
   args[0] === 'connect' ||
   args[0] === 'disconnect' ||
   args[0] === 'version' ||
-  (args[0] === 'mdns' && args[1] === 'check');
+  (args[0] === 'mdns' && args[1] === 'check') ||
+  args[0] === 'kill-server' ||
+  args[0] === 'start-server';
 
 /** Cuts a pairing secret (the third argument of `adb pair`) out of a command and its output. */
 export function traceEntry(
@@ -301,7 +313,7 @@ export class Adb {
    * time rather than remembered: the user can replace adb at the same path. Running `adb pair`
    * with no arguments only prints usage, or "unknown command" on an old adb.
    */
-  async supportsPair(): Promise<{ ok: true } | { ok: false; error: string; tooOld?: true }> {
+  async supportsPair(): Promise<PairCheck> {
     if (!this.bin) return { ok: true };
     // Bounded on its own too: a wrapper's child can hold adb's output open past the kill.
     const deadline = new Promise<'late'>((resolve) =>
@@ -319,9 +331,57 @@ export class Adb {
       const said = `${r.stderr}\n${r.stdout}`.trim().split('\n')[0];
       return { ok: false, error: `Could not run adb (exit ${r.code})${said ? `: ${said}` : ''}` };
     }
-    return noPairCommand(`${r.stdout}\n${r.stderr}`)
-      ? { ok: false, error: adbTooOldError(this.platform), tooOld: true }
-      : { ok: true };
+    if (noPairCommand(`${r.stdout}\n${r.stderr}`)) {
+      return { ok: false, error: adbTooOldError(this.platform), tooOld: true };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Whether QR pairing can't work because the adb server refuses mDNS ("unknown host service")
+   * and there's no Bonjour fallback. That is either a server an older adb started or an adb
+   * built without mDNS; restarting the server fixes the first, pairing by code works for both.
+   * Unknown (late, or any other answer) is not refused.
+   */
+  async qrUnavailable(): Promise<boolean> {
+    if (!this.bin || bonjourAvailable()) return false;
+    const m = await Promise.race([
+      this.exec(['mdns', 'check'], { timeoutMs: 5000 }).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000).unref()),
+    ]);
+    return !!m && !m.timedOut && staleServer(`${m.stdout}\n${m.stderr}`);
+  }
+
+  /**
+   * Stops the adb server and starts a new one from this adb, failing if the old one won't stop. Other tools using adb lose their
+   * connections, so this runs only when the user asks for it (`POST /api/adb/restart-server`).
+   */
+  async restartServer(): Promise<void> {
+    // Each step is bounded on its own too: a wrapper's child can hold adb's output open past the
+    // kill, and a restart that never settles would keep sessions refused (see the route).
+    const bounded = (args: string[], ms: number) =>
+      Promise.race([
+        this.exec(args, { timeoutMs: ms }),
+        new Promise<ExecResult>((resolve) =>
+          setTimeout(
+            () => resolve({ code: null, stdout: '', stderr: '', timedOut: true }),
+            ms + 1000,
+          ).unref(),
+        ),
+      ]);
+    const stop = await bounded(['kill-server'], 10_000);
+    const stopped = `${stop.stderr}\n${stop.stdout}`;
+    // kill-server also fails when no server is listening (connection refused), which is what
+    // it was for; any other failure may mean the old server is still there.
+    if (stop.timedOut || (stop.code !== 0 && !/connection refused/i.test(stopped))) {
+      const said = stopped.trim().split('\n')[0];
+      throw new AdbError(`Could not stop the adb server${said ? `: ${said}` : ''}.`, stop);
+    }
+    const start = await bounded(['start-server'], 15_000);
+    if (start.timedOut || start.code !== 0) {
+      const said = `${start.stderr}\n${start.stdout}`.trim().split('\n')[0];
+      throw new AdbError(`Could not start the adb server${said ? `: ${said}` : ''}.`, start);
+    }
   }
 
   /** Retries on Linux after "No route to host" while `stillWanted` holds (see `retryOnNoRoute`). */

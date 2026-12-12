@@ -1,8 +1,9 @@
+import os from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Adb, type ExecResult } from '../src/server/adb/adb.ts';
 import { adbTooOldError, noPairCommand, parsePairResult } from '../src/server/adb/parse.ts';
 
-const ADB_TOO_OLD_ERROR = adbTooOldError('linux');
+const ADB_TOO_OLD_ERROR = adbTooOldError('linux', os.arch());
 import { PairingManager, type PairingAdb, type PairingSession } from '../src/server/pairing.ts';
 import type { MdnsService } from '../src/server/adb/parse.ts';
 import type { SessionSnapshot } from '../src/shared/protocol.ts';
@@ -30,12 +31,23 @@ const printing = (out: string) => async (): Promise<ExecResult> => ({
 
 describe('the too-old message', () => {
   it('names the download for each platform, not just "platform tools"', () => {
-    expect(adbTooOldError('linux')).toContain('Platform Tools for Linux');
-    expect(adbTooOldError('linux')).toContain(
+    expect(adbTooOldError('linux', 'x64')).toContain('Platform Tools for Linux');
+    expect(adbTooOldError('linux', 'x64')).toContain(
       'developer.android.com/tools/releases/platform-tools',
     );
-    expect(adbTooOldError('linux')).toContain('~/Android/Sdk');
+    const x64 = adbTooOldError('linux', 'x64');
+    expect(x64).toContain('~/Android/Sdk/platform-tools/adb');
+    // The app picks that adb up by itself after a restart, unless a chosen path outranks it.
+    expect(x64).toContain('quit and reopen the app');
+    expect(x64).toContain('choose that adb under Settings');
+    expect(x64).toContain('realpath ~/Android/Sdk/platform-tools/adb');
+    // Google has no arm64 Linux build, so arm64 is pointed at a newer distribution package.
+    const arm = adbTooOldError('linux', 'arm64');
+    expect(arm).not.toContain('Platform Tools for Linux');
+    expect(arm).toContain('sudo apt install adb');
+    expect(arm).toContain('pair with a code');
     expect(adbTooOldError('darwin')).toContain('brew upgrade android-platform-tools');
+    expect(adbTooOldError('darwin')).toContain('choose that adb under Settings');
   });
 });
 

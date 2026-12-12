@@ -99,7 +99,7 @@ AppImages need libfuse2: `sudo apt install libfuse2` on Ubuntu 22.04, or `sudo a
 
 ### adb on Linux
 
-The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$ANDROID_SDK_ROOT/platform-tools`, and in `~/Android/Sdk/platform-tools`. You can also pick the file under **Settings…** (**Locate adb…** in the desktop app), or set `ADB_PATH` in `.env` for browser mode.
+An adb you choose under **Settings…** (**Locate adb…** in the desktop app), or `ADB_PATH` in `.env` for browser mode, always comes first. Otherwise the app looks in `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools`, `~/Android/Sdk/platform-tools` and (x64) its own download folder before your `PATH`, so Google's platform tools there win over an older distribution `adb` in `/usr/bin`.
 
 - **From the app (x64):** when adb is missing, or too old to pair, the app offers **Download Google's platform tools**. After you agree to Google's license, it downloads platform tools 37.0.3 from dl.google.com, checks the file against the size and checksum Google publishes, unpacks it into `~/.local/share/pgmac-android-transfer/platform-tools-37.0.3` (under `$XDG_DATA_HOME` instead, if that is set) and sets that adb as the adb path.
 
@@ -109,7 +109,7 @@ The app looks for `adb` on your `PATH`, in `$ANDROID_HOME/platform-tools` and `$
   curl -fLO https://dl.google.com/android/repository/platform-tools-latest-linux.zip && mkdir -p ~/Android/Sdk && unzip -o platform-tools-latest-linux.zip -d ~/Android/Sdk
   ```
 
-  The app checks `PATH` first, so if an older `adb` is already installed (for example Ubuntu's package), point the app at the new one under **Settings…**: **Locate adb…** in the desktop app, or in browser mode paste the full path that `realpath ~/Android/Sdk/platform-tools/adb` prints (the field doesn't expand `~`).
+  If an older `adb` is already installed (for example Ubuntu's package), you don't need to remove it: the app uses the one in `~/Android/Sdk` ahead of it. Quit and reopen the app after unpacking.
 
 - **Ubuntu's package:** `sudo apt install adb`. Debian and Ubuntu build it without mDNS, so with it the app can't find the phone on the network or pair by QR code: pair with a code and connect by hand, as below. On Ubuntu 22.04 it can't pair over WiFi at all (it predates platform tools 30). It works over USB on any release. Google ships no arm64 Linux build, so on an arm64 computer this package (Ubuntu 24.04 or later) with code pairing is the WiFi route.
 
@@ -142,7 +142,8 @@ Log out and back in. On the phone, turn on **Developer options > USB debugging**
 
 ### Troubleshooting on Linux
 
-- **"This adb is too old to pair over WiFi"**: the `adb` found is older than platform tools 30 and has no `pair` command. Ubuntu 22.04's and Pop!\_OS 22.04's `adb` package (version 28) is one. Install Google's platform tools as described in [adb on Linux](#adb-on-linux), then either remove the old one (`sudo apt remove adb`) so the app finds the new one, or pick it under **Settings… > Locate adb…**. `adb version` shows which one you have.
+- **"An older adb server is still running"** (or `error: unknown host service`): an adb server started earlier by an older adb, such as Ubuntu's package, is still running, and the newer adb the app uses talks to it instead of starting its own. Click **Restart adb server** in the pairing window and confirm, then pair again. Removing the old package (`sudo apt remove adb`) stops it coming back.
+- **"This adb is too old to pair over WiFi"**: the `adb` found is older than platform tools 30 and has no `pair` command. Ubuntu 22.04's and Pop!\_OS 22.04's `adb` package (version 28) is one. On x64, install Google's platform tools into `~/Android/Sdk` as described in [adb on Linux](#adb-on-linux) and reopen the app: it uses that adb ahead of the old one on your `PATH`. If a path chosen under **Settings…** (or `ADB_PATH`, `$ANDROID_HOME` or `$ANDROID_SDK_ROOT`) still points at an old one, pick the new one under **Settings…**. On arm64 Google has no build: use Ubuntu 24.04 or later's `adb` package with code pairing (Ubuntu 22.04's can't pair over WiFi; use USB there). `adb version` shows which one you have.
 - **"Could not reach the phone at that address"** right after the phone was found: the computer couldn't reach the phone's address, usually because a phone in WiFi power saving didn't answer the network lookup. The app retries for about 10 seconds; if it still fails, wake the phone, keep the Wireless debugging screen open and try again.
 - **The phone is never found:** check that you're using an adb with mDNS (see [adb on Linux](#adb-on-linux)) and that the firewall or router isn't blocking mDNS. Otherwise pair with a code and run `adb connect` as described there.
 
@@ -223,7 +224,7 @@ A small Node server runs `adb` on your behalf and serves the UI. For transfers b
 - Each transfer writes to a hidden `.name.pgmac-partial` next to the destination and is renamed into place only when it finishes, so a cancelled or failed transfer never leaves a half-written file or destroys the file it was replacing.
 - The server only answers requests addressed to `127.0.0.1`/`localhost` on its own port and refuses cross-site requests, so other web pages can't use it to read or change your files.
 - Android has no Trash over ADB, so deleting on the phone is permanent; the app asks first.
-- The app never runs `adb kill-server`, since other tools may share the adb daemon.
+- The app restarts the adb daemon (`adb kill-server`) only when you click **Restart adb server** and confirm, since other tools may share it. It never does so while a phone is connected or transfers are running.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the full design and the invariants the tests check.
 

@@ -89,6 +89,8 @@ export interface PairingSnapshot {
   deviceName: string | null;
   /** The attempt failed because this adb is too old to pair; a newer one would fix it. */
   needsNewerAdb?: boolean;
+  /** The attempt failed because of the adb server already running; restarting it may fix it. */
+  restartAdbServer?: boolean;
 }
 
 export interface PairCodeRequest {
@@ -308,6 +310,7 @@ export type ServerMessage =
 // ---------------------------------------------------------------- HTTP routes
 //
 // GET  /api/snapshot                      -> ServerSnapshot
+// POST /api/adb/restart-server            -> { ok: true }  (body { confirm: true }; session idle or lost and not being set up, no pairing under way, no active transfers)
 // POST /api/adb/recheck                   -> AdbStatus
 // POST /api/adb/platform-tools            -> AdbStatus  (body { acceptLicense: true }; Linux x64)
 // POST /api/session/start                 -> StartSessionResponse

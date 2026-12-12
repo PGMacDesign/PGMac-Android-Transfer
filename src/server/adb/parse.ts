@@ -1,3 +1,4 @@
+import os from 'node:os';
 import type {
   BatteryInfo,
   FileEntry,
@@ -186,14 +187,21 @@ export const ADB_BLOCKED_ERROR =
  * for this platform: Linux users search their package manager for "platform tools", find
  * nothing, and their distribution's `adb` package is usually the old one.
  */
-export function adbTooOldError(platform: Platform = currentPlatform()): string {
-  const get =
+export function adbTooOldError(
+  platform: Platform = currentPlatform(),
+  arch: string = os.arch(),
+): string {
+  const choose = 'choose that adb under Settings…, then try again.';
+  const fix =
     platform === 'darwin'
-      ? 'Update it with `brew upgrade android-platform-tools` (or `brew install android-platform-tools`)'
-      : platform === 'linux'
-        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (your distribution's adb package is too old), unzip it into ~/Android/Sdk"
-        : "Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools";
-  return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${get}, choose that adb under Settings…, then try again.`;
+      ? `Update it with \`brew upgrade android-platform-tools\` (or \`brew install android-platform-tools\`), ${choose}`
+      : platform === 'linux' && arch === 'x64'
+        ? "Download Google's Android SDK Platform Tools for Linux from developer.android.com/tools/releases/platform-tools (distribution adb packages are often this old) and unzip it into ~/Android/Sdk, so its adb is ~/Android/Sdk/platform-tools/adb. The app uses that adb ahead of one on your PATH: quit and reopen the app, then try again. If this message comes back, choose that adb under Settings… (in a browser, paste the full path that `realpath ~/Android/Sdk/platform-tools/adb` prints)."
+        : platform === 'linux'
+          ? // Google ships no arm64 Linux build: a newer distribution package is the way.
+            `Install a newer adb from your distribution (Ubuntu 24.04 or later: sudo apt install adb; Ubuntu 22.04's can't pair over WiFi, so use USB there). It can't pair by QR code, so pair with a code, then connect with adb connect as the README describes. If the app still uses the old adb, ${choose}`
+          : `Download Google's Android SDK Platform Tools from developer.android.com/tools/releases/platform-tools, ${choose}`;
+  return `This adb is too old to pair over WiFi: pairing needs Android platform tools 30 or later. ${fix}`;
 }
 
 /** adb's "unknown command pair", allowing the quoting and colons wrappers add. */
@@ -210,13 +218,33 @@ export const isNoRoute = (out: string): boolean => NO_ROUTE.test(out);
 const lanBlocked = (out: string, platform: Platform): boolean =>
   platform === 'darwin' && NO_ROUTE.test(out);
 
+/**
+ * Why pairing can't go ahead. `tooOld`: this adb has no pair command, so a newer adb is the fix.
+ * `restartServer`: the adb server already running is the problem, so restarting it is the fix.
+ */
+export type PairFailure = { ok: false; error: string; tooOld?: true; restartServer?: true };
+export type PairCheck = { ok: true } | PairFailure;
+
+/**
+ * An adb server started earlier by an older adb answers a newer client's pair and mdns requests
+ * with "unknown host service". Both report the same protocol version, so the newer client
+ * doesn't replace that server by itself.
+ */
+export const staleServer = (out: string): boolean => /unknown host service/i.test(out);
+
+export const QR_NO_MDNS_ERROR =
+  'The adb server can’t look for phones on the network (it doesn’t support mDNS), so QR pairing can’t work. If you recently switched to a newer adb, an older adb’s server may still be running: restart the adb server, then try again. Otherwise, pair with a code.';
+
+export const ADB_SERVER_STALE_ERROR =
+  'An older adb server is still running in the background, started earlier by an older adb, and it can’t pair. Restart the adb server, then try again.';
+
 /** `adb pair` exits 0 even on failure; success is only visible in its output. */
-export function parsePairResult(
-  out: string,
-  platform: Platform = currentPlatform(),
-): { ok: true } | { ok: false; error: string; tooOld?: true } {
+export function parsePairResult(out: string, platform: Platform = currentPlatform()): PairCheck {
   if (/Successfully paired/i.test(out)) return { ok: true };
   if (noPairCommand(out)) return { ok: false, error: adbTooOldError(platform), tooOld: true };
+  if (staleServer(out)) return { ok: false, error: ADB_SERVER_STALE_ERROR, restartServer: true };
+  // No restart offer here: a server the app restarts runs under the app's own Local Network
+  // permission again, so the fix is restarting it from Terminal, as the message says.
   if (lanBlocked(out, platform)) return { ok: false, error: ADB_BLOCKED_ERROR };
   const failed = /Failed:\s*(.+)/i.exec(out)?.[1]?.trim();
   if (failed && /password|wrong/i.test(failed)) {
