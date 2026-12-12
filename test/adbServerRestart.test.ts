@@ -123,6 +123,17 @@ describe('an adb server left running by an older adb', () => {
       );
       await vi.advanceTimersByTimeAsync(11_000);
       expect(await done).toMatch(/Could not stop the adb server/);
+      // The start step has its own deadline too.
+      const stuckStart = adbWith((a) =>
+        a[0] === 'kill-server' ? out('', 0) : new Promise<ExecResult>(() => undefined),
+      );
+      const started = stuckStart.adb.restartServer().then(
+        () => 'resolved',
+        (e: Error) => e.message,
+      );
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(await started).toMatch(/Could not start the adb server/);
+      expect(stuckStart.calls).toEqual([['kill-server'], ['start-server']]);
     } finally {
       vi.useRealTimers();
     }
