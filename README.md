@@ -290,14 +290,6 @@ The Release workflow (`.github/workflows/release.yml`) builds the signed, notari
 
 Nothing else starts it, apart from **Run workflow** on the Actions tab. A manual run builds the DMG and the Linux packages and keeps them as workflow artifacts; it publishes to the Release only when **publish** is checked and the run is started from a `v*` tag.
 
-The `release` environment holds these secrets:
-
-- `MAC_CERT_P12_BASE64`
-- `MAC_CERT_PASSWORD`
-- `APPLE_API_KEY_P8`
-- `APPLE_API_KEY_ID`
-- `APPLE_API_ISSUER`
-
 ## Roadmap
 
 - Thumbnails, previews and search
