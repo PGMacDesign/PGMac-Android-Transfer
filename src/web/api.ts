@@ -3,6 +3,7 @@ import type {
   ApiError,
   CommitRequest,
   CommitResponse,
+  LastAddressResponse,
   ListResponse,
   PairCodeRequest,
   PairingSnapshot,
@@ -76,6 +77,7 @@ export const api = {
 
   startSession: () => post<StartSessionResponse>('/api/session/start'),
   connect: (id: string) => post<SessionSnapshot>('/api/session/connect', { id }),
+  lastAddress: () => request<LastAddressResponse>('GET', '/api/session/last-address'),
   connectAddress: (host: string, port: number) =>
     post<SessionSnapshot>('/api/session/connect-address', { host, port }),
   reconnect: () => post<SessionSnapshot>('/api/session/reconnect'),

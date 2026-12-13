@@ -132,6 +132,28 @@ describe('StateStore', () => {
     expect(third.adbPath).toBeNull();
   });
 
+  it('saves and reloads the Connect by address host and port, ignoring a bad port', async () => {
+    const dir = await tmp('pgmac-state-');
+    const home = await tmp('pgmac-home-');
+    const store = openStateStore(dir, home);
+    await store.load();
+    expect(store.lastAddress).toBeNull();
+    await store.setLastAddress({ host: '192.168.1.156', port: 37915 });
+    const again = openStateStore(dir, home);
+    await again.load();
+    expect(again.lastAddress).toEqual({ host: '192.168.1.156', port: 37915 });
+    // A hand-edited file: the host is still worth offering, a broken port isn't.
+    await writeFile(
+      path.join(dir, 'state.json'),
+      JSON.stringify({ lastAddress: { host: '192.168.1.156', port: 'x' } }),
+    );
+    await again.load();
+    expect(again.lastAddress).toEqual({ host: '192.168.1.156', port: null });
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ lastAddress: { port: 5 } }));
+    await again.load();
+    expect(again.lastAddress).toBeNull();
+  });
+
   it('imports the old state file once, leaving it untouched', async () => {
     const home = await tmp('pgmac-home-');
     const dir = path.join(await tmp('pgmac-state-'), 'nested');

@@ -9,8 +9,15 @@ export interface LastUsedDevice {
   model: string;
 }
 
+/** The phone's address for Connect by address; the port is unknown after a pairing alone. */
+export interface LastAddress {
+  host: string;
+  port: number | null;
+}
+
 interface PersistedState {
   lastUsed?: LastUsedDevice;
+  lastAddress?: LastAddress;
   downloadsDir?: string;
   defaultDeviceIp?: string;
   adbPath?: string;
@@ -65,6 +72,16 @@ export class StateStore {
     return this.state.lastUsed ?? null;
   }
 
+  /** Null for a missing or hand-edited value that isn't a host and a valid port. */
+  get lastAddress(): LastAddress | null {
+    const a = this.state.lastAddress as Partial<LastAddress> | undefined;
+    const host = str(a?.host);
+    if (!host) return null;
+    const port = a?.port;
+    const ok = typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
+    return { host, port: ok ? port : null };
+  }
+
   get downloadsDir(): string | null {
     return str(this.state.downloadsDir);
   }
@@ -79,6 +96,11 @@ export class StateStore {
 
   async setLastUsed(d: LastUsedDevice) {
     this.state.lastUsed = d;
+    await this.save();
+  }
+
+  async setLastAddress(a: LastAddress) {
+    this.state.lastAddress = a;
     await this.save();
   }
 

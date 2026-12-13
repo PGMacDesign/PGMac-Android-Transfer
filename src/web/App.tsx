@@ -650,6 +650,7 @@ function Workspace() {
           onAdbInstalled={adbInstalled}
           onRestartAdbServer={api.restartAdbServer}
           onConnectAddress={connectAddress}
+          onLoadLastAddress={api.lastAddress}
         />
       ) : null}
       {modal?.kind === 'conflict' ? (

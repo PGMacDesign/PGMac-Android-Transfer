@@ -48,6 +48,7 @@ import type {
   AdbStatus,
   CommitRequest,
   FinderItem,
+  LastAddressResponse,
   PairCodeRequest,
   PlanRequest,
   ServerSnapshot,
@@ -534,6 +535,9 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     if (typeof id !== 'string') throw invalid('Device id is required.');
     return adbExclusive(() => session.connect(id));
   });
+  server.get('/api/session/last-address', async (): Promise<LastAddressResponse> => ({
+    address: store.lastAddress,
+  }));
   server.post('/api/session/connect-address', async (req) => {
     requireAdb();
     const b = body<{ host?: unknown; port?: unknown }>(req);

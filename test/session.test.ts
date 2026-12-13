@@ -84,19 +84,19 @@ class FakeQueue implements SessionQueue {
 const tmpStore = () => new StateStore(path.join(os.tmpdir(), `pgmac-test-${Math.random()}.json`));
 const timing = { healthMs: 100, statusMs: 1000, reconnectWindowMs: 5000, backoffMs: [200, 400] };
 
-function setup(defaultIp: string | null = null) {
+function setup(defaultIp: string | null = null, store = tmpStore()) {
   const adb = new FakeAdb();
   const queue = new FakeQueue();
   const { hub, messages } = recordingHub();
   const session = new SessionManager({
     adb,
     hub,
-    store: tmpStore(),
+    store,
     defaultIp: () => defaultIp,
     timing,
   });
   session.attachQueue(queue);
-  return { adb, queue, session, messages };
+  return { adb, queue, session, messages, store };
 }
 
 describe('SessionManager', () => {
@@ -256,6 +256,34 @@ describe('SessionManager', () => {
     await t.session.start();
     expect(t.queue.calls).toContain('cancelDeviceJobs');
     expect(t.queue.calls).not.toContain('cancelAll');
+  });
+
+  it('remembers a typed address only once it connects', async () => {
+    const t = setup();
+    t.adb.connectErrors.set('192.168.1.156:1111', 'failed to connect');
+    await expect(t.session.connectAddress('192.168.1.156', 1111)).rejects.toThrow();
+    expect(t.store.lastAddress).toBeNull();
+    t.adb.connectable.add('192.168.1.156:37915');
+    await t.session.connectAddress('192.168.1.156', 37915);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.store.lastAddress).toEqual({ host: '192.168.1.156', port: 37915 });
+  });
+
+  it('remembers a paired IP, keeping the saved port only for the same IP', async () => {
+    const t = setup();
+    await t.store.setLastAddress({ host: '192.168.1.156', port: 37915 });
+    t.adb.services = [{ instance: 'adb-A', kind: 'connect', host: '192.168.1.156', port: 37915 }];
+    t.adb.connectable.add('192.168.1.156:37915');
+    await t.session.connectAfterPairing('192.168.1.156', () => true);
+    expect(t.store.lastAddress).toEqual({ host: '192.168.1.156', port: 37915 });
+    await t.session.end();
+    // A different phone: its IP is offered, the old phone's port is not.
+    const done = expect(
+      t.session.connectAfterPairing('192.168.1.200', () => true, 2000),
+    ).rejects.toMatchObject({ status: 504 });
+    await vi.advanceTimersByTimeAsync(3000);
+    await done;
+    expect(t.store.lastAddress).toEqual({ host: '192.168.1.200', port: null });
   });
 
   it('connecting a typed address from lost cancels only device work', async () => {

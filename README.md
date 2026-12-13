@@ -116,9 +116,9 @@ An adb you choose under **Settings…** (**Locate adb…** in the desktop app), 
 WiFi discovery and QR pairing need an adb built with mDNS, such as Google's platform tools, and the phone and the computer on the same network with mDNS not blocked between them. Without that, or if the phone isn't found:
 
 1. Pair with **Pair a new device > Pairing code** (on Ubuntu 22.04 this needs Google's platform tools, since its `adb` package can't pair). Without mDNS the app then reports that the phone did not show up on the network.
-2. Open the **Connect by address** tab and enter the IP address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port).
+2. Click **Connect by address** under the error. The tab opens with the phone's IP filled in; enter the port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port).
 
-Wireless debugging picks a new port each time it's turned on, so without mDNS enter the new port after turning it off and on.
+The app remembers the last address that connected and fills it in next time. Wireless debugging picks a new port each time it's turned on, so after turning it off and on, change the port to the new one.
 
 ### USB
 
