@@ -91,6 +91,13 @@ export interface PairingSnapshot {
   needsNewerAdb?: boolean;
   /** The attempt failed because of the adb server already running; restarting it may fix it. */
   restartAdbServer?: boolean;
+  /** Paired, but discovery never found the phone to connect to; Connect by address can. */
+  connectByAddress?: boolean;
+}
+
+/** GET /api/session/last-address: what Connect by address starts with. */
+export interface LastAddressResponse {
+  address: { host: string; port: number | null } | null;
 }
 
 export interface PairCodeRequest {
@@ -315,6 +322,7 @@ export type ServerMessage =
 // POST /api/adb/platform-tools            -> AdbStatus  (body { acceptLicense: true }; Linux x64)
 // POST /api/session/start                 -> StartSessionResponse
 // POST /api/session/connect  {id}         -> SessionSnapshot
+// GET  /api/session/last-address          -> LastAddressResponse
 // POST /api/session/connect-address       -> SessionSnapshot  (body { host, port }: the phone's Wireless debugging address)
 // POST /api/session/reconnect             -> SessionSnapshot
 // POST /api/session/end                   -> SessionSnapshot

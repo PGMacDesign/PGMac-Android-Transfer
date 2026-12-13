@@ -18,6 +18,7 @@ import {
 } from '../src/server/adb/parse.ts';
 import { PairingManager, type PairingAdb, type PairingSession } from '../src/server/pairing.ts';
 import { SessionManager } from '../src/server/session.ts';
+import { StateStore } from '../src/server/stateStore.ts';
 import type { Job, SessionSnapshot } from '../src/shared/protocol.ts';
 import { TransferQueue } from '../src/server/transfers/queue.ts';
 import { buildDemoApp, type DemoApp } from '../scripts/screenshots/demo.ts';
@@ -419,6 +420,21 @@ describe('POST /api/session/connect-address', () => {
     vi.restoreAllMocks();
     await demo.app.shutdown();
     await rm(demo.home, { recursive: true, force: true });
+  });
+
+  it('reads back the remembered address, or null before there is one', async () => {
+    const get = () =>
+      demo.app.server.inject({
+        method: 'GET',
+        url: '/api/session/last-address',
+        headers: { host: `127.0.0.1:${PORT}`, authorization: `Bearer ${demo.token}` },
+      });
+    expect((await get()).json()).toEqual({ address: null });
+    vi.spyOn(StateStore.prototype, 'lastAddress', 'get').mockReturnValue({
+      host: '192.168.1.156',
+      port: 37915,
+    });
+    expect((await get()).json()).toEqual({ address: { host: '192.168.1.156', port: 37915 } });
   });
 
   it('refuses a missing or malformed address and port, connecting nothing', async () => {

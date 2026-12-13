@@ -279,7 +279,18 @@ export class SessionManager {
       connectAddr: addr,
       host,
     });
-    return this.connect(id);
+    const snap = await this.connect(id);
+    void this.deps.store.setLastAddress({ host, port });
+    return snap;
+  }
+
+  /**
+   * Remembers a paired phone's IP for Connect by address. Its port stays only for the same IP:
+   * the pairing port is a different service, so it is never saved.
+   */
+  private rememberPairedHost(host: string) {
+    const last = this.deps.store.lastAddress;
+    void this.deps.store.setLastAddress({ host, port: last?.host === host ? last.port : null });
   }
 
   /** `stillWanted` lets a caller with its own lifetime (a pairing attempt) stop the no-route retry. */
@@ -364,6 +375,7 @@ export class SessionManager {
     stillWanted: () => boolean = () => true,
     timeoutMs = 20_000,
   ): Promise<SessionSnapshot> {
+    this.rememberPairedHost(host);
     const deadline = this.now() + timeoutMs;
     const abandoned = () =>
       new HttpError(409, 'Pairing was cancelled before the phone connected.', 'CONFLICT');

@@ -325,7 +325,12 @@ export class PairingManager {
       this.update(a, { deviceName: s.device?.model ?? null });
     } catch (err) {
       this.log(a, `Connecting to ${host} failed: ${(err as Error).message}`);
-      this.update(a, { status: 'error', error: (err as Error).message });
+      this.update(a, {
+        status: 'error',
+        error: (err as Error).message,
+        // 504 is discovery timing out after pairing, as opposed to a connect that was refused.
+        connectByAddress: err instanceof HttpError && err.status === 504,
+      });
     }
   }
 }

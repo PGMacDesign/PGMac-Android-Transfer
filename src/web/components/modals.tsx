@@ -5,6 +5,7 @@ import type {
   Candidate,
   Conflict,
   ConflictDecision,
+  LastAddressResponse,
   PairCodeRequest,
   PairingSnapshot,
   Settings,
@@ -142,6 +143,7 @@ export function PairModal({
   onAdbInstalled,
   onRestartAdbServer,
   onConnectAddress,
+  onLoadLastAddress,
 }: {
   pairing: PairingSnapshot | null;
   tab: PairTab;
@@ -154,6 +156,7 @@ export function PairModal({
   onAdbInstalled: (status: AdbStatus) => void;
   onRestartAdbServer: () => Promise<unknown>;
   onConnectAddress: (host: string, port: number) => Promise<void>;
+  onLoadLastAddress: () => Promise<LastAddressResponse>;
 }) {
   const success = pairing?.status === 'success';
   return (
@@ -215,7 +218,7 @@ export function PairModal({
                 onSubmit={onSubmitCode}
               />
             ) : (
-              <AddressPane onConnect={onConnectAddress} />
+              <AddressPane onConnect={onConnectAddress} loadLast={onLoadLastAddress} />
             )}
             {/* Only for an adb too old to pair: a newer one is the whole fix. */}
             {tab !== 'address' &&
@@ -227,6 +230,14 @@ export function PairModal({
                 install={onInstallAdb}
                 onInstalled={onAdbInstalled}
               />
+            ) : null}
+            {tab !== 'address' && pairing?.status === 'error' && pairing.connectByAddress ? (
+              <div className="pair-actions">
+                <button className="btn primary" onClick={() => onTab('address')}>
+                  <Icon name="lan" />
+                  Connect by address
+                </button>
+              </div>
             ) : null}
             {tab !== 'address' && pairing?.status === 'error' && pairing.restartAdbServer ? (
               <RestartAdbServer restart={onRestartAdbServer} />
@@ -415,9 +426,29 @@ function CodePane({
  * Connects to a phone that is already paired, by the address on its Wireless debugging screen.
  * For networks where mDNS never shows the phone, so Start Session and pairing can't find it.
  */
-function AddressPane({ onConnect }: { onConnect: (host: string, port: number) => Promise<void> }) {
+function AddressPane({
+  onConnect,
+  loadLast,
+}: {
+  onConnect: (host: string, port: number) => Promise<void>;
+  loadLast: () => Promise<LastAddressResponse>;
+}) {
   const [ip, setIp] = useState('');
   const [port, setPort] = useState('');
+  useEffect(() => {
+    let live = true;
+    loadLast()
+      .then(({ address }) => {
+        if (!live || !address) return;
+        // Never over what the user started typing while this loaded.
+        setIp((v) => v || address.host);
+        if (address.port !== null) setPort((v) => v || String(address.port));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [loadLast]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Enter isn't blocked by the disabled button, and state lags a fast second press.

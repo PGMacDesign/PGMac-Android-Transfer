@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpError } from '../src/server/errors.ts';
 import { PairingManager, type PairingAdb, type PairingSession } from '../src/server/pairing.ts';
 import type { MdnsService } from '../src/server/adb/parse.ts';
 import type { SessionSnapshot } from '../src/shared/protocol.ts';
@@ -100,6 +101,27 @@ describe('PairingManager', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(t.pairing.snapshot()).toMatchObject({ status: 'error', error: 'Wrong pairing code.' });
     expect(t.session.hosts).toEqual([]);
+  });
+
+  it('offers Connect by address only when the phone never showed up after pairing', async () => {
+    const t = setup();
+    t.session.connectAfterPairing = async () => {
+      throw new HttpError(504, 'Paired, but the phone did not show up on the network.', 'ADB');
+    };
+    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.pairing.snapshot()).toMatchObject({ status: 'error', connectByAddress: true });
+    // A phone that was found but refused, or a wrong code, isn't something an address fixes.
+    t.session.connectAfterPairing = async () => {
+      throw new HttpError(502, 'The device did not respond.', 'ADB');
+    };
+    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.pairing.snapshot()).toMatchObject({ status: 'error', connectByAddress: false });
+    t.adb.result = { ok: false, error: 'Wrong pairing code.' };
+    await t.pairing.pairWithCode({ host: '10.0.0.2', port: 41827, code: '123456' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.pairing.snapshot()?.connectByAddress).toBeFalsy();
   });
 
   it('cuts a typed code out of an adb error that echoes it, in the snapshot and the log', async () => {
