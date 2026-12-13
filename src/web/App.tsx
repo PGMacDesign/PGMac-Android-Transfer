@@ -7,6 +7,7 @@ import type {
   PlanResponse,
   Side,
 } from '../shared/protocol.ts';
+import { cancelsPairingOnTab, type PairTab } from './pairTabs.ts';
 import { api, errorMessage } from './api.ts';
 import { AdbMissing } from './components/AdbMissing.tsx';
 import { AppBar, pillFor } from './components/AppBar.tsx';
@@ -21,7 +22,6 @@ import {
   SettingsModal,
   type ConfirmSpec,
   type ConflictState,
-  type PairTab,
 } from './components/modals.tsx';
 import { Pane, type OverInfo } from './components/Pane.tsx';
 import { TransferPanel } from './components/TransferPanel.tsx';
@@ -209,9 +209,8 @@ function Workspace() {
   const setPairTab = (tab: PairTab) => {
     if (modal?.kind !== 'pair' || modal.tab === tab) return;
     setModal({ kind: 'pair', tab });
-    if (tab === 'code' || tab === 'address') {
-      if (!pairing || (pairing.mode === 'qr' && pairing.status === 'waiting'))
-        api.pairCancel().catch(() => undefined);
+    if (tab !== 'qr') {
+      if (cancelsPairingOnTab(tab, pairing)) api.pairCancel().catch(() => undefined);
     } else if (!(pairing?.mode === 'qr' && pairing.status === 'waiting')) {
       startQr();
     }
@@ -223,7 +222,8 @@ function Workspace() {
   // Errors go back to the pane, which shows them next to the address the user typed.
   const connectAddress = async (host: string, port: number) => {
     await api.connectAddress(host, port);
-    setModal(null);
+    // The user may have closed the pairing window and opened another dialog meanwhile.
+    setModal((m) => (m?.kind === 'pair' ? null : m));
   };
 
   const submitCode = async (req: PairCodeRequest) => {

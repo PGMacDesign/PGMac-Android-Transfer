@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { PairTab } from '../pairTabs.ts';
 import type {
   AdbStatus,
   Candidate,
@@ -410,8 +411,6 @@ function CodePane({
   );
 }
 
-export type PairTab = 'qr' | 'code' | 'address';
-
 /**
  * Connects to a phone that is already paired, by the address on its Wireless debugging screen.
  * For networks where mDNS never shows the phone, so Start Session and pairing can't find it.
@@ -421,20 +420,25 @@ function AddressPane({ onConnect }: { onConnect: (host: string, port: number) =>
   const [port, setPort] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Enter isn't blocked by the disabled button, and state lags a fast second press.
+  const inFlight = useRef(false);
 
   const submit = async () => {
+    if (inFlight.current) return;
     const host = ip.trim();
     const p = Number(port.trim());
     if (!host || !Number.isInteger(p) || p <= 0 || p > 65535) {
       return setError('Enter the IP address and port shown under “IP address & Port”.');
     }
     setError(null);
+    inFlight.current = true;
     setBusy(true);
     try {
       await onConnect(host, p);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
