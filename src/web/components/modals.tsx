@@ -140,10 +140,11 @@ export function PairModal({
   onInstallAdb,
   onAdbInstalled,
   onRestartAdbServer,
+  onConnectAddress,
 }: {
   pairing: PairingSnapshot | null;
-  tab: 'qr' | 'code';
-  onTab: (t: 'qr' | 'code') => void;
+  tab: PairTab;
+  onTab: (t: PairTab) => void;
   onRetryQr: () => void;
   onSubmitCode: (req: PairCodeRequest) => Promise<void>;
   onClose: () => void;
@@ -151,6 +152,7 @@ export function PairModal({
   onInstallAdb: () => Promise<AdbStatus>;
   onAdbInstalled: (status: AdbStatus) => void;
   onRestartAdbServer: () => Promise<unknown>;
+  onConnectAddress: (host: string, port: number) => Promise<void>;
 }) {
   const success = pairing?.status === 'success';
   return (
@@ -194,24 +196,38 @@ export function PairModal({
                 <Icon name="pin" />
                 Pairing code
               </button>
+              <button
+                role="tab"
+                aria-selected={tab === 'address'}
+                className={`tab${tab === 'address' ? ' on' : ''}`}
+                onClick={() => onTab('address')}
+              >
+                <Icon name="lan" />
+                Connect by address
+              </button>
             </div>
             {tab === 'qr' ? (
               <QrPane pairing={pairing?.mode === 'qr' ? pairing : null} onRetry={onRetryQr} />
-            ) : (
+            ) : tab === 'code' ? (
               <CodePane
                 pairing={pairing?.mode === 'code' ? pairing : null}
                 onSubmit={onSubmitCode}
               />
+            ) : (
+              <AddressPane onConnect={onConnectAddress} />
             )}
             {/* Only for an adb too old to pair: a newer one is the whole fix. */}
-            {pairing?.status === 'error' && pairing.needsNewerAdb && download ? (
+            {tab !== 'address' &&
+            pairing?.status === 'error' &&
+            pairing.needsNewerAdb &&
+            download ? (
               <DownloadAdb
                 download={download}
                 install={onInstallAdb}
                 onInstalled={onAdbInstalled}
               />
             ) : null}
-            {pairing?.status === 'error' && pairing.restartAdbServer ? (
+            {tab !== 'address' && pairing?.status === 'error' && pairing.restartAdbServer ? (
               <RestartAdbServer restart={onRestartAdbServer} />
             ) : null}
           </>
@@ -388,6 +404,83 @@ function CodePane({
         <button className="btn primary" onClick={() => void submit()} disabled={busy}>
           {busy ? <Spinner /> : null}
           {busy ? 'Pairing…' : 'Pair'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export type PairTab = 'qr' | 'code' | 'address';
+
+/**
+ * Connects to a phone that is already paired, by the address on its Wireless debugging screen.
+ * For networks where mDNS never shows the phone, so Start Session and pairing can't find it.
+ */
+function AddressPane({ onConnect }: { onConnect: (host: string, port: number) => Promise<void> }) {
+  const [ip, setIp] = useState('');
+  const [port, setPort] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    const host = ip.trim();
+    const p = Number(port.trim());
+    if (!host || !Number.isInteger(p) || p <= 0 || p > 65535) {
+      return setError('Enter the IP address and port shown under “IP address & Port”.');
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await onConnect(host, p);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pair-code">
+      <Step n={1}>
+        Pair the phone first, if you haven’t. Then open Wireless debugging on the phone.
+      </Step>
+      <Step n={2}>
+        Enter the IP address and port shown under IP address &amp; Port at the top of that screen
+        (not the pairing port).
+      </Step>
+      <div className="field-grid">
+        <label className="field">
+          IP address
+          <input
+            value={ip}
+            onChange={(e) => setIp(e.target.value)}
+            placeholder="192.168.1.42"
+            inputMode="decimal"
+          />
+        </label>
+        <label className="field">
+          Port
+          <input
+            value={port}
+            onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void submit();
+            }}
+            placeholder="37115"
+            inputMode="numeric"
+          />
+        </label>
+      </div>
+      {error ? (
+        <div className="alert" role="alert">
+          <Icon name="error" fill />
+          <span>{error}</span>
+        </div>
+      ) : null}
+      <div className="pair-actions">
+        <button className="btn primary" onClick={() => void submit()} disabled={busy}>
+          {busy ? <Spinner /> : null}
+          {busy ? 'Connecting…' : 'Connect'}
         </button>
       </div>
     </div>

@@ -28,7 +28,7 @@ ADB over WiFi (Android 11+ Wireless Debugging). The backend shells out to the `a
 
 On Linux x64, when adb is missing or too old to pair, the app offers to download Google's platform tools after the user agrees to Google's license. It fetches a pinned release from Google's hosts only (each redirect checked before it is followed), refuses a file whose size or SHA-1 differs from Google's published values, unpacks it into a staging folder, runs its adb, and only then moves it into place and saves it as the adb path, subject to the same working-adb check as any saved path. A failed install leaves the earlier adb and setting unchanged.
 
-On Linux, discovery and QR pairing rely on adb's own mDNS; the `dns-sd` fallback is macOS only. Debian's and Ubuntu's `adb` packages are built with mDNS stubbed out, so with them only code pairing works, and the phone is connected with a manual `adb connect` before Start Session.
+On Linux, discovery and QR pairing rely on adb's own mDNS; the `dns-sd` fallback is macOS only. Debian's and Ubuntu's `adb` packages are built with mDNS stubbed out, so with them only code pairing works, and the phone is connected with **Connect by address**.
 
 The packaged app needs macOS Local Network permission for discovery and pairing. macOS attributes the adb daemon and the `dns-sd` fallback to the app that starts them, so the app's Info.plist declares `NSLocalNetworkUsageDescription` and the `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp` Bonjour types; without them macOS denies access silently and QR pairing times out.
 
@@ -48,6 +48,8 @@ Wireless Debugging uses a random port that changes each time it is toggled, so t
 
 - **QR (default):** the server generates a service name `studio-<random>` and password, renders `WIFI:T:ADB;S:<name>;P:<password>;;` as a QR code, and polls `adb mdns services` for a `_adb-tls-pairing` service with that name. On a match it runs `adb pair <ip>:<port> <password>`, then connects via the matching `_adb-tls-connect` service.
 - **Code (fallback):** user enters pairing `ip:port` and the 6-digit code; server runs `adb pair`, then discovers and connects.
+
+**Connect by address**: a third tab in the pairing window, for a phone that is already paired when mDNS can't find it (routers that block it, distribution `adb` packages built without it). The user types the IP and port from the phone's main Wireless debugging screen; the server runs `adb connect` to that address and sets up the session the same way as a discovered phone. It counts as session setup, so it is refused while the adb server is restarting and blocks a restart while it runs. Hosts are an IPv4 or IPv6 address or a hostname, validated before any adb call.
 
 **Keepalive**
 
