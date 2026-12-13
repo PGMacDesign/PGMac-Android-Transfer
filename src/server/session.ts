@@ -264,6 +264,24 @@ export class SessionManager {
     return [...targets.values()].map((t) => t.candidate);
   }
 
+  /**
+   * Connects to an address the user typed (the IP and port on the phone's Wireless debugging
+   * screen), for networks where mDNS discovery never finds the phone.
+   */
+  async connectAddress(host: string, port: number): Promise<SessionSnapshot> {
+    // Same as Start Session and pairing: a session that gave up reconnecting doesn't block a new one.
+    if (this.state === 'lost') await this.endLost();
+    const addr = host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
+    const id = `typed:${addr}`;
+    this.targets.set(id, {
+      candidate: { id, model: null, address: addr, transport: 'wifi', lastUsed: false },
+      serial: null,
+      connectAddr: addr,
+      host,
+    });
+    return this.connect(id);
+  }
+
   /** `stillWanted` lets a caller with its own lifetime (a pairing attempt) stop the no-route retry. */
   async connect(id: string, stillWanted: () => boolean = () => true): Promise<SessionSnapshot> {
     if (this.state !== 'idle') {
@@ -363,7 +381,7 @@ export class SessionManager {
     }
     throw new HttpError(
       504,
-      'Paired, but the phone did not show up for connecting. Try Start Session.',
+      'Paired, but the phone did not show up on the network. Use Connect by address with the IP address and port on the phone’s Wireless debugging screen.',
       'ADB',
     );
   }

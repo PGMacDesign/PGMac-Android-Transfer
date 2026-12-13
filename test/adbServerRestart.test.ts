@@ -17,6 +17,7 @@ import {
   type PairCheck,
 } from '../src/server/adb/parse.ts';
 import { PairingManager, type PairingAdb, type PairingSession } from '../src/server/pairing.ts';
+import { SessionManager } from '../src/server/session.ts';
 import type { Job, SessionSnapshot } from '../src/shared/protocol.ts';
 import { TransferQueue } from '../src/server/transfers/queue.ts';
 import { buildDemoApp, type DemoApp } from '../scripts/screenshots/demo.ts';
@@ -307,6 +308,7 @@ describe('POST /api/adb/restart-server', () => {
     for (const [url, payload] of [
       ['/api/session/start', undefined],
       ['/api/session/reconnect', undefined],
+      ['/api/session/connect-address', { host: '10.0.0.2', port: 37115 }],
       ['/api/pair/qr', undefined],
       ['/api/pair/code', { host: '10.0.0.2', port: 41827, code: '123456' }],
       ['/api/session/end', undefined],
@@ -342,6 +344,29 @@ describe('POST /api/adb/restart-server', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('is refused while a typed-address connect runs, and allowed once it has finished', async () => {
+    const spy = vi.spyOn(Adb.prototype, 'restartServer').mockResolvedValue(undefined);
+    let finish: () => void = () => undefined;
+    vi.spyOn(SessionManager.prototype, 'connectAddress').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ state: 'idle' } as SessionSnapshot);
+        }),
+    );
+    const connecting = demo.app.server.inject({
+      method: 'POST',
+      url: '/api/session/connect-address',
+      headers: H(),
+      payload: { host: '10.0.0.2', port: 37115 },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await restart()).statusCode).toBe(409);
+    expect(spy).not.toHaveBeenCalled();
+    finish();
+    expect((await connecting).statusCode).toBe(200);
+    expect((await restart()).statusCode).toBe(200);
+  });
+
   it('is refused while transfers are active, restarting nothing', async () => {
     const spy = vi.spyOn(Adb.prototype, 'restartServer').mockResolvedValue(undefined);
     vi.spyOn(TransferQueue.prototype, 'jobs').mockReturnValue([
@@ -373,5 +398,61 @@ describe('POST /api/adb/restart-server', () => {
     expect(r.statusCode).toBe(409);
     expect(r.json()).toMatchObject({ error: expect.stringContaining('End the session') });
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/session/connect-address', () => {
+  const PORT = 4995;
+  let demo: DemoApp;
+  const connect = (payload: object) =>
+    demo.app.server.inject({
+      method: 'POST',
+      url: '/api/session/connect-address',
+      headers: { host: `127.0.0.1:${PORT}`, authorization: `Bearer ${demo.token}` },
+      payload,
+    });
+
+  beforeEach(async () => {
+    demo = await buildDemoApp(PORT);
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await demo.app.shutdown();
+    await rm(demo.home, { recursive: true, force: true });
+  });
+
+  it('refuses a missing or malformed address and port, connecting nothing', async () => {
+    const spy = vi
+      .spyOn(SessionManager.prototype, 'connectAddress')
+      .mockResolvedValue({ state: 'connected' } as SessionSnapshot);
+    for (const payload of [
+      {},
+      { host: '192.168.1.156' },
+      { host: '192.168.1.156', port: '37115' },
+      { host: '192.168.1.156', port: 0 },
+      { host: '192.168.1.156', port: 65536 },
+      { host: '192.168.1.156', port: 1.5 },
+      { host: '', port: 37115 },
+      { host: '999.1.1.1', port: 37115 },
+      { host: '192.168.1.156; rm -rf /', port: 37115 },
+      { host: 42, port: 37115 },
+    ]) {
+      expect((await connect(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('passes a valid IPv4, IPv6 or hostname address through, trimmed and unbracketed', async () => {
+    const spy = vi
+      .spyOn(SessionManager.prototype, 'connectAddress')
+      .mockResolvedValue({ state: 'connected' } as SessionSnapshot);
+    for (const [host, want] of [
+      [' 192.168.1.156 ', '192.168.1.156'],
+      ['[fe80::1]', 'fe80::1'],
+      ['pixel.local', 'pixel.local'],
+    ]) {
+      expect((await connect({ host, port: 37115 })).statusCode, host).toBe(200);
+      expect(spy).toHaveBeenLastCalledWith(want, 37115);
+    }
   });
 });

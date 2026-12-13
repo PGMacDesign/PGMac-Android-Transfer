@@ -107,6 +107,32 @@ describe('SessionManager', () => {
     vi.useRealTimers();
   });
 
+  it('connects to a typed address that discovery never found', async () => {
+    const t = setup();
+    t.adb.connectable.add('192.168.1.156:37115');
+    const snap = await t.session.connectAddress('192.168.1.156', 37115);
+    expect(snap.state).toBe('connected');
+    expect(t.adb.connects).toEqual(['192.168.1.156:37115']);
+    expect(t.queue.calls).toEqual(['ready']);
+    // Already connected: a second one is refused rather than replacing the session.
+    await expect(t.session.connectAddress('192.168.1.157', 37115)).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it('brackets an IPv6 typed address, and reports a typed address that refuses', async () => {
+    const t = setup();
+    t.adb.connectErrors.set('[fe80::1]:5555', 'failed to connect to [fe80::1]:5555');
+    await expect(t.session.connectAddress('fe80::1', 5555)).rejects.toThrow(
+      /failed to connect to \[fe80::1\]:5555/,
+    );
+    expect(t.adb.connects).toEqual(['[fe80::1]:5555']);
+    expect(t.session.snapshot()).toMatchObject({ state: 'idle' });
+    // Nothing was left half-connected: a working address still connects afterwards.
+    t.adb.connectable.add('[fe80::1]:5556');
+    expect((await t.session.connectAddress('fe80::1', 5556)).state).toBe('connected');
+  });
+
   it('auto-connects the only candidate', async () => {
     const t = setup();
     t.adb.attached = [
@@ -228,6 +254,22 @@ describe('SessionManager', () => {
     expect(t.session.snapshot().state).toBe('lost');
     t.adb.attached = [];
     await t.session.start();
+    expect(t.queue.calls).toContain('cancelDeviceJobs');
+    expect(t.queue.calls).not.toContain('cancelAll');
+  });
+
+  it('connecting a typed address from lost cancels only device work', async () => {
+    const t = setup();
+    t.adb.attached = [
+      { serial: 'emulator-5554', state: 'device', model: 'emu', transport: 'emulator' },
+    ];
+    t.adb.states.set('emulator-5554', 'device');
+    await t.session.start();
+    t.adb.states.clear();
+    await vi.advanceTimersByTimeAsync(5300);
+    expect(t.session.snapshot().state).toBe('lost');
+    t.adb.connectable.add('192.168.1.156:37115');
+    expect((await t.session.connectAddress('192.168.1.156', 37115)).state).toBe('connected');
     expect(t.queue.calls).toContain('cancelDeviceJobs');
     expect(t.queue.calls).not.toContain('cancelAll');
   });

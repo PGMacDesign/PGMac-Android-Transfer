@@ -315,6 +315,7 @@ export type ServerMessage =
 // POST /api/adb/platform-tools            -> AdbStatus  (body { acceptLicense: true }; Linux x64)
 // POST /api/session/start                 -> StartSessionResponse
 // POST /api/session/connect  {id}         -> SessionSnapshot
+// POST /api/session/connect-address       -> SessionSnapshot  (body { host, port }: the phone's Wireless debugging address)
 // POST /api/session/reconnect             -> SessionSnapshot
 // POST /api/session/end                   -> SessionSnapshot
 // POST /api/pair/qr                       -> PairingSnapshot   (starts a new QR attempt)

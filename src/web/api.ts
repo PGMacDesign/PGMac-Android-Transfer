@@ -76,6 +76,8 @@ export const api = {
 
   startSession: () => post<StartSessionResponse>('/api/session/start'),
   connect: (id: string) => post<SessionSnapshot>('/api/session/connect', { id }),
+  connectAddress: (host: string, port: number) =>
+    post<SessionSnapshot>('/api/session/connect-address', { host, port }),
   reconnect: () => post<SessionSnapshot>('/api/session/reconnect'),
   endSession: () => post<SessionSnapshot>('/api/session/end'),
 

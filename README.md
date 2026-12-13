@@ -115,11 +115,10 @@ An adb you choose under **Settings…** (**Locate adb…** in the desktop app), 
 
 WiFi discovery and QR pairing need an adb built with mDNS, such as Google's platform tools, and the phone and the computer on the same network with mDNS not blocked between them. Without that, or if the phone isn't found:
 
-1. Pair with **Pair a new device > Pairing code** (on Ubuntu 22.04 this needs Google's platform tools, since its `adb` package can't pair). With Ubuntu 24.04's `adb` the app then reports "Paired, but the phone did not show up for connecting".
-2. Run `adb connect <IP>:<port>` with the address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port). With Google's platform tools, which aren't on your `PATH`, run `~/Android/Sdk/platform-tools/adb connect <IP>:<port>`.
-3. Click **Start Session**.
+1. Pair with **Pair a new device > Pairing code** (on Ubuntu 22.04 this needs Google's platform tools, since its `adb` package can't pair). Without mDNS the app then reports that the phone did not show up on the network.
+2. Open the **Connect by address** tab and enter the IP address and port shown on the phone's main **Wireless debugging** screen (not the pairing dialog's port).
 
-Wireless debugging picks a new port each time it's turned on, so without mDNS run `adb connect` again after turning it off and on.
+Wireless debugging picks a new port each time it's turned on, so without mDNS enter the new port after turning it off and on.
 
 ### USB
 
@@ -145,7 +144,7 @@ Log out and back in. On the phone, turn on **Developer options > USB debugging**
 - **"An older adb server is still running"** (or `error: unknown host service`): an adb server started earlier by an older adb, such as Ubuntu's package, is still running, and the newer adb the app uses talks to it instead of starting its own. Click **Restart adb server** in the pairing window and confirm, then pair again. Removing the old package (`sudo apt remove adb`) stops it coming back.
 - **"This adb is too old to pair over WiFi"**: the `adb` found is older than platform tools 30 and has no `pair` command. Ubuntu 22.04's and Pop!\_OS 22.04's `adb` package (version 28) is one. On x64, install Google's platform tools into `~/Android/Sdk` as described in [adb on Linux](#adb-on-linux) and reopen the app: it uses that adb ahead of the old one on your `PATH`. If a path chosen under **Settings…** (or `ADB_PATH`, `$ANDROID_HOME` or `$ANDROID_SDK_ROOT`) still points at an old one, pick the new one under **Settings…**. On arm64 Google has no build: use Ubuntu 24.04 or later's `adb` package with code pairing (Ubuntu 22.04's can't pair over WiFi; use USB there). `adb version` shows which one you have.
 - **"Could not reach the phone at that address"** right after the phone was found: the computer couldn't reach the phone's address, usually because a phone in WiFi power saving didn't answer the network lookup. The app retries for about 10 seconds; if it still fails, wake the phone, keep the Wireless debugging screen open and try again.
-- **The phone is never found:** check that you're using an adb with mDNS (see [adb on Linux](#adb-on-linux)) and that the firewall or router isn't blocking mDNS. Otherwise pair with a code and run `adb connect` as described there.
+- **The phone is never found:** check that you're using an adb with mDNS (see [adb on Linux](#adb-on-linux)) and that the firewall or router isn't blocking mDNS. Otherwise pair with a code and use **Connect by address** as described there.
 
 ## Connecting a phone
 
@@ -153,6 +152,7 @@ Log out and back in. On the phone, turn on **Developer options > USB debugging**
 2. Click **Start Session**.
    - A phone that's already paired with this computer connects automatically, or you pick it from a list if there are several.
    - The first time, a pairing window opens. On the phone, tap **Pair device with QR code** and scan the code on screen with the scanner it opens (the Camera app treats it as a WiFi network), or use **Pair device with pairing code** and type the IP address, port and code into the **Pairing code** tab.
+   - If the phone is paired but never found (some routers block the discovery the app uses), use the **Connect by address** tab with the IP address and port on the phone's Wireless debugging screen.
 3. Browse, drag and drop. Click **End Session** when you're done.
 
 <picture>
@@ -213,7 +213,7 @@ Giving the phone a reserved IP in your router makes `DEFAULT_DEVICE_IP` reliable
 See also the [macOS](#troubleshooting-on-macos) and [Linux](#troubleshooting-on-linux) sections.
 
 - **"Android platform tools are required"**: install adb ([macOS](#macos), [Linux](#adb-on-linux)), or set the adb path under **Settings…** (or `ADB_PATH`), then click **Check again**.
-- **Start Session finds nothing**: confirm Wireless debugging is on and the phone and computer are on the same network. Some routers block mDNS between devices. In that case pair with **Pair a new device > Pairing code**, then run `adb connect <IP>:<port>` with the address and port on the phone's main **Wireless debugging** screen (not the pairing dialog's), and click **Start Session**.
+- **Start Session finds nothing**: confirm Wireless debugging is on and the phone and computer are on the same network. Some routers block mDNS between devices. In that case pair with **Pair a new device > Pairing code**, then use the **Connect by address** tab with the address and port on the phone's main **Wireless debugging** screen (not the pairing dialog's).
 - **"Port 4848 is already in use"** (browser mode): the server is probably already running. Open the `#token=` link it printed in its terminal (a bare `http://127.0.0.1:4848` has no token and can't reach the API), or set a different `PORT`.
 - **Can't see `Android/data`**: Android 11+ blocks other apps' private folders over ADB unless the phone is rooted.
 

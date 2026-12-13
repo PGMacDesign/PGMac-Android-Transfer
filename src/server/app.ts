@@ -1,6 +1,6 @@
 import { constants, createWriteStream, existsSync } from 'node:fs';
 import { access, mkdir, readFile, stat, utimes } from 'node:fs/promises';
-import { isIPv4 } from 'node:net';
+import { isIP, isIPv4 } from 'node:net';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -138,6 +138,15 @@ function presentedToken(req: FastifyRequest): string | undefined {
 }
 
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+/** The host for Connect by address: an IPv4 or IPv6 address, or a hostname. */
+function connectHostParam(v: unknown): string {
+  const s = typeof v === 'string' ? v.trim().replace(/^\[(.*)\]$/, '$1') : '';
+  if (isIP(s) === 6) return s;
+  const host = s ? deviceIpParam(s) : null;
+  if (!host) throw invalid('Enter the IP address shown on the phone’s Wireless debugging screen.');
+  return host;
+}
 
 /** An IPv4 address or a hostname; null for a cleared value. */
 function deviceIpParam(v: unknown): string | null {
@@ -524,6 +533,16 @@ export async function buildApp(opts: AppOptions): Promise<App> {
     const id = body<{ id: string }>(req).id;
     if (typeof id !== 'string') throw invalid('Device id is required.');
     return adbExclusive(() => session.connect(id));
+  });
+  server.post('/api/session/connect-address', async (req) => {
+    requireAdb();
+    const b = body<{ host?: unknown; port?: unknown }>(req);
+    const host = connectHostParam(b.host);
+    const port = b.port;
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+      throw invalid('Enter the port shown on the phone’s Wireless debugging screen.');
+    }
+    return adbExclusive(() => session.connectAddress(host, port));
   });
   server.post('/api/session/reconnect', async () => adbExclusive(() => session.reconnect()));
   server.post('/api/session/end', async () => adbExclusive(() => session.end()));

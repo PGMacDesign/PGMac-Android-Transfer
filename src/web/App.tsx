@@ -7,6 +7,7 @@ import type {
   PlanResponse,
   Side,
 } from '../shared/protocol.ts';
+import { cancelsPairingOnTab, type PairTab } from './pairTabs.ts';
 import { api, errorMessage } from './api.ts';
 import { AdbMissing } from './components/AdbMissing.tsx';
 import { AppBar, pillFor } from './components/AppBar.tsx';
@@ -40,7 +41,7 @@ import { fileManagerName, thisComputerTitle, trashRestoreHint } from './wording.
 type ModalState =
   | { kind: 'searching' }
   | { kind: 'picker'; candidates: Candidate[]; connectingId: string | null }
-  | { kind: 'pair'; tab: 'qr' | 'code' }
+  | { kind: 'pair'; tab: PairTab }
   | { kind: 'conflict'; state: ConflictState }
   | {
       kind: 'confirm';
@@ -205,12 +206,11 @@ function Workspace() {
     setModal(null);
   };
 
-  const setPairTab = (tab: 'qr' | 'code') => {
+  const setPairTab = (tab: PairTab) => {
     if (modal?.kind !== 'pair' || modal.tab === tab) return;
     setModal({ kind: 'pair', tab });
-    if (tab === 'code') {
-      if (!pairing || (pairing.mode === 'qr' && pairing.status === 'waiting'))
-        api.pairCancel().catch(() => undefined);
+    if (tab !== 'qr') {
+      if (cancelsPairingOnTab(tab, pairing)) api.pairCancel().catch(() => undefined);
     } else if (!(pairing?.mode === 'qr' && pairing.status === 'waiting')) {
       startQr();
     }
@@ -218,6 +218,13 @@ function Workspace() {
 
   const adbInstalled = (s: AdbStatus) =>
     showToast(`Installed Google’s platform tools${s.version ? ` (adb ${s.version})` : ''}.`, 'ok');
+
+  // Errors go back to the pane, which shows them next to the address the user typed.
+  const connectAddress = async (host: string, port: number) => {
+    await api.connectAddress(host, port);
+    // The user may have closed the pairing window and opened another dialog meanwhile.
+    setModal((m) => (m?.kind === 'pair' ? null : m));
+  };
 
   const submitCode = async (req: PairCodeRequest) => {
     try {
@@ -642,6 +649,7 @@ function Workspace() {
           onInstallAdb={api.installPlatformTools}
           onAdbInstalled={adbInstalled}
           onRestartAdbServer={api.restartAdbServer}
+          onConnectAddress={connectAddress}
         />
       ) : null}
       {modal?.kind === 'conflict' ? (
