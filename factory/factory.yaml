@@ -40,4 +40,4 @@ reviewers:
   required: [codex]
   codex:
     bin: /opt/homebrew/bin/codex
-    model: gpt-6-astra
+    model: gpt-6.3-astra
