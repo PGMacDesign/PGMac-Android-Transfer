@@ -435,14 +435,15 @@ function AddressPane({
 }) {
   const [ip, setIp] = useState('');
   const [port, setPort] = useState('');
+  // The saved host and port belong together: once the user types either, neither is filled in.
+  const edited = useRef(false);
   useEffect(() => {
     let live = true;
     loadLast()
       .then(({ address }) => {
-        if (!live || !address) return;
-        // Never over what the user started typing while this loaded.
-        setIp((v) => v || address.host);
-        if (address.port !== null) setPort((v) => v || String(address.port));
+        if (!live || !address || edited.current) return;
+        setIp(address.host);
+        setPort(address.port === null ? '' : String(address.port));
       })
       .catch(() => undefined);
     return () => {
@@ -488,7 +489,10 @@ function AddressPane({
           IP address
           <input
             value={ip}
-            onChange={(e) => setIp(e.target.value)}
+            onChange={(e) => {
+              edited.current = true;
+              setIp(e.target.value);
+            }}
             placeholder="192.168.1.42"
             inputMode="decimal"
           />
@@ -497,7 +501,10 @@ function AddressPane({
           Port
           <input
             value={port}
-            onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
+            onChange={(e) => {
+              edited.current = true;
+              setPort(e.target.value.replace(/\D/g, ''));
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void submit();
             }}
