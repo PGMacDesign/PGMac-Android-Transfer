@@ -14,10 +14,15 @@ describe('cancelsPairingOnTab', () => {
     }
   });
 
-  it('Connect by address leaves a finished attempt alone', () => {
-    for (const status of ['success', 'error', 'timeout'] as const) {
-      expect(cancelsPairingOnTab('address', snap('code', status)), status).toBe(false);
+  it('Connect by address stops a failed attempt too, since a retry may be running unseen', () => {
+    for (const status of ['error', 'timeout'] as const) {
+      expect(cancelsPairingOnTab('address', snap('code', status)), status).toBe(true);
     }
+  });
+
+  it('Connect by address leaves a successful pairing alone', () => {
+    expect(cancelsPairingOnTab('address', snap('code', 'success'))).toBe(false);
+    expect(cancelsPairingOnTab('address', snap('qr', 'success'))).toBe(false);
   });
 
   it('keeps the Pairing code and QR tabs as they were', () => {
